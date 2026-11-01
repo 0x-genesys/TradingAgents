@@ -63,6 +63,45 @@ def test_one_outlook_uses_dated_facts_and_missing_news_is_not_bearish():
     assert validate_market_outlook(result, "2026-08-19", "2026-08-18") == []
 
 
+@pytest.mark.parametrize("run_date,data_date,returns,breadth,stance", [
+    ("2026-08-28", "2026-08-27", (0.003, 0.011), 0.532, "SUPPORTIVE"),
+    ("2026-09-24", "2026-09-23", (0.0217, -0.0315), 0.321, "MIXED"),
+    ("2026-10-26", "2026-10-23", (-0.0425, -0.0671), 0.121, "ADVERSE"),
+])
+def test_dated_market_conditions_support_all_directional_outlook_responses(
+    run_date, data_date, returns, breadth, stance,
+):
+    # Rounded facts from the dated full-universe LSTM artifacts; the LLM is mocked.
+    source = snapshot()
+    source["run_date"] = run_date
+    source["data_date"] = data_date
+    source["values"].update({
+        "mean_return_5d": returns[0],
+        "mean_return_20d": returns[1],
+        "above_sma50_fraction": breadth,
+    })
+    model = FakeModel(MarketOutlookDecision(
+        stance=stance,
+        summary=f"The next sessions have a {stance.lower()} market backdrop, not a ticker action.",
+        supporting_evidence=["Dated five- and twenty-session universe returns were reviewed."],
+        opposing_evidence=["A near-term reversal remains possible."],
+        uncertainties=["Historical breadth cannot establish the next three sessions."],
+    ))
+    result = assess_market_outlook(source, run_date, model)
+    assert result["stance"] == stance
+    assert result["market_regime_context"] == source
+    assert validate_market_outlook(result, run_date, data_date) == []
+    prompt = model.structured.prompts[0]
+    assert f"{returns[0]:.2%}" in prompt
+    assert f"{breadth:.2%}" in prompt
+    state = Propagator().create_initial_state(
+        "EXAMPLE.NS", run_date, market_regime_context=source,
+        market_outlook_context=result,
+    )
+    assert stance in get_market_outlook_instruction(state)
+    assert "MARKET_OUTLOOK_UNAVAILABLE" not in state["data_quality_tags"]
+
+
 @pytest.mark.parametrize("change", [
     {"run_date": "2026-08-20"},
     {"data_date": "2026-08-17"},
