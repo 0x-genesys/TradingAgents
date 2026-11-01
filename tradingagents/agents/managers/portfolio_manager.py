@@ -24,6 +24,7 @@ from tradingagents.agents.utils.structured import (
     bind_structured,
     invoke_structured_or_freetext,
 )
+from tradingagents.agents.utils.market_outlook import get_market_outlook_instruction
 
 
 def create_portfolio_manager(llm):
@@ -78,7 +79,7 @@ Be decisive and ground every conclusion in specific evidence from the analysts. 
 
 ---
 
-Ground every conclusion in specific evidence from the analysts.{get_data_quality_instruction(state)}{get_language_instruction()}"""
+Ground every conclusion in specific evidence from the analysts.{get_data_quality_instruction(state)}{get_market_outlook_instruction(state)}{get_language_instruction()}"""
 
         final_trade_decision = invoke_structured_or_freetext(
             structured_llm,

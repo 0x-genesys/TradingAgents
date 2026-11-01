@@ -81,7 +81,7 @@ class EntryEvidence(BaseModel):
     regime_fit_assessment: Optional[RegimeFitAssessment] = Field(
         default=None,
         description=(
-            "When market-regime context is supplied, assess its fit to the entry: "
+            "When a dated Market Outlook is supplied, assess its fit to the entry: "
             "SUPPORTIVE, ADVERSE, MIXED, or UNKNOWN. UNKNOWN means unavailable facts. "
             "This is not a calibrated probability or an automatic action rule. Omit otherwise."
         ),
@@ -89,7 +89,7 @@ class EntryEvidence(BaseModel):
     regime_fit_reason: Optional[str] = Field(
         default=None,
         description=(
-            "When market-regime context is supplied, reconcile observed entry support "
+            "When a dated Market Outlook is supplied, reconcile observed entry support "
             "with the strongest contradictory evidence and why target before stop is "
             "supported, unsupported, or unresolved within the supplied session horizon. "
             "Separate missing facts from forecast uncertainty. Omit otherwise."

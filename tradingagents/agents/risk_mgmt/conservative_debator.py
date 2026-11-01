@@ -3,6 +3,7 @@ from tradingagents.agents.utils.agent_utils import (
     get_language_instruction,
     sanitize_agent_output,
 )
+from tradingagents.agents.utils.market_outlook import get_market_outlook_instruction
 
 
 def create_conservative_debator(llm):
@@ -38,7 +39,7 @@ Latest World Affairs Report: {news_report}
 Company Fundamentals Report: {fundamentals_report}
 Here is the current conversation history: {history} Here is the last response from the aggressive analyst: {current_aggressive_response} Here is the last response from the neutral analyst: {current_neutral_response}. If there are no responses from the other viewpoints yet, present your own argument based on the available data.
 
-Engage by questioning their optimism and emphasizing the potential downsides they may have overlooked. Address each of their counterpoints to showcase why a conservative stance is ultimately the safest path for the firm's assets. Focus on debating and critiquing their arguments to demonstrate the strength of a low-risk strategy over their approaches. If the downside evidence is weak, say HOLD instead of stretching to SELL. Output conversationally as if you are speaking without any special formatting.""" + get_data_quality_instruction(state) + get_language_instruction()
+Engage by questioning their optimism and emphasizing the potential downsides they may have overlooked. Address each of their counterpoints to showcase why a conservative stance is ultimately the safest path for the firm's assets. Focus on debating and critiquing their arguments to demonstrate the strength of a low-risk strategy over their approaches. If the downside evidence is weak, say HOLD instead of stretching to SELL. Output conversationally as if you are speaking without any special formatting.""" + get_data_quality_instruction(state) + get_market_outlook_instruction(state) + get_language_instruction()
 
         response = llm.invoke(prompt)
 

@@ -88,6 +88,8 @@ class AgentState(MessagesState):
     market_regime_validation: Annotated[Optional[dict], "Effective regime status and validation errors"]
     market_regime_context_note: Annotated[Optional[str], "Neutral dated universe facts, without model persuasion"]
     market_regime_report: Annotated[Optional[str], "Rendered regime evidence and exact snapshot for saved reports"]
+    market_outlook_context: Annotated[Optional[dict], "One daily market outlook shared across ticker analyses"]
+    market_outlook_validation: Annotated[Optional[list[str]], "Outlook validation errors"]
     analysis_status: Annotated[str, "COMPLETE unless the pipeline cannot produce a trustworthy decision"]
     data_quality_tags: Annotated[list[str], "Descriptive non-fatal source and report quality tags"]
     sentiment_source_snapshot: Annotated[dict, "Frozen source inputs used by the sentiment analyst"]

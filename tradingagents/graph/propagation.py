@@ -13,6 +13,7 @@ from tradingagents.agents.utils.lstm_context import (
     validate_lstm_signal_context,
 )
 from tradingagents.agents.utils.market_regime_context import market_regime_state
+from tradingagents.agents.utils.market_outlook import validate_market_outlook
 
 
 class Propagator:
@@ -36,6 +37,7 @@ class Propagator:
         lstm_signal_context: Optional[Dict[str, Any]] = None,
         sentiment_source_snapshot: Optional[Dict[str, Any]] = None,
         market_regime_context: Optional[Dict[str, Any]] = None,
+        market_outlook_context: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Create the initial state for the agent graph.
 
@@ -161,6 +163,17 @@ class Propagator:
             status = state["market_regime_validation"]["status"]
             if status != "COMPLETE":
                 state["data_quality_tags"].append(f"MARKET_REGIME_{status}")
+        if market_outlook_context is not None:
+            lstm_data_date = str(lstm_signal_context["signal"]["data_timestamp"]) if lstm_signal_context else None
+            errors = validate_market_outlook(market_outlook_context, str(trade_date), lstm_data_date)
+            if (market_regime_context is not None
+                    and (not isinstance(market_outlook_context, dict)
+                         or market_outlook_context.get("market_regime_context") != market_regime_context)):
+                errors.append("Market Outlook source differs from the audited market snapshot")
+            state["market_outlook_context"] = market_outlook_context
+            state["market_outlook_validation"] = errors
+            if errors:
+                state["data_quality_tags"].append("MARKET_OUTLOOK_UNAVAILABLE")
         return state
 
     def get_graph_args(self, callbacks: Optional[List] = None) -> Dict[str, Any]:

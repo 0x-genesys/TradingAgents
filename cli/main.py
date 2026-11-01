@@ -686,8 +686,24 @@ def save_report_to_disk(final_state, ticker: str, save_path: Path):
     save_path.mkdir(parents=True, exist_ok=True)
     sections = []
 
+    outlook = final_state.get("market_outlook_context") or {}
+    if not isinstance(outlook, dict):
+        outlook = {}
+    if outlook:
+        if final_state.get("market_outlook_validation"):
+            outlook_report = "## Market Outlook\n\nUNKNOWN - supplied outlook failed validation.\n"
+        else:
+            outlook_report = (
+                "## Market Outlook\n\n"
+                f"Next 2-3 exchange sessions: {outlook.get('stance', 'UNKNOWN')} - "
+                f"{outlook.get('summary', '')}\n\n"
+                f"Source completed session: {outlook.get('data_date', 'unavailable')}\n"
+            )
+        sections.append(outlook_report)
+        (save_path / "market_outlook.md").write_text(outlook_report, encoding="utf-8")
+
     if final_state.get("market_regime_report"):
-        sections.append(final_state["market_regime_report"])
+        sections.append("## Market Source Snapshot (audit only)\n\n" + final_state["market_regime_report"])
         (save_path / "market_regime.md").write_text(final_state["market_regime_report"], encoding="utf-8")
 
     # 1. Analysts

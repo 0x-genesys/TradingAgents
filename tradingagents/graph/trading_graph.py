@@ -418,7 +418,8 @@ class TradingAgentsGraph:
                   trade_strategy: Optional[str] = None,
                   lstm_signal_context: Optional[Dict[str, Any]] = None,
                   sentiment_source_snapshot: Optional[Dict[str, Any]] = None,
-                  market_regime_context: Optional[Dict[str, Any]] = None):
+                  market_regime_context: Optional[Dict[str, Any]] = None,
+                  market_outlook_context: Optional[Dict[str, Any]] = None):
         """Run the trading agents graph for a company on a specific date.
 
         ``asset_type`` selects between the stock pipeline (default) and the
@@ -434,10 +435,8 @@ class TradingAgentsGraph:
         so they can frame their analysis for the specific trade horizon. When
         omitted (None), the default long-term analysis is used unchanged.
 
-        ``market_regime_context`` optionally supplies dated universe facts.
-        Invalid snapshots are tagged unavailable, never a run failure or action
-        override. The producer verifies the previous NSE session and source hash;
-        TA checks shapes, dates, and consistency with supplied LSTM market data.
+        ``market_regime_context`` is retained for source audit only. The optional
+        daily ``market_outlook_context`` is the advisory downstream input.
         """
         self.ticker = company_name
 
@@ -473,6 +472,7 @@ class TradingAgentsGraph:
                 lstm_signal_context=lstm_signal_context,
                 sentiment_source_snapshot=sentiment_source_snapshot,
                 market_regime_context=market_regime_context,
+                market_outlook_context=market_outlook_context,
             )
         finally:
             if self._checkpointer_ctx is not None:
@@ -517,7 +517,8 @@ class TradingAgentsGraph:
                    trade_strategy: Optional[str] = None,
                    lstm_signal_context: Optional[Dict[str, Any]] = None,
                    sentiment_source_snapshot: Optional[Dict[str, Any]] = None,
-                   market_regime_context: Optional[Dict[str, Any]] = None):
+                   market_regime_context: Optional[Dict[str, Any]] = None,
+                   market_outlook_context: Optional[Dict[str, Any]] = None):
         """Execute the graph and write the resulting state to disk and memory log."""
         source_snapshot = self.resolve_source_snapshot(
             company_name,
@@ -542,6 +543,7 @@ class TradingAgentsGraph:
             lstm_signal_context=lstm_signal_context,
             sentiment_source_snapshot=source_snapshot,
             market_regime_context=market_regime_context,
+            market_outlook_context=market_outlook_context,
         )
         args = self.propagator.get_graph_args()
 
@@ -667,7 +669,8 @@ class TradingAgentsGraph:
         }
 
         for key in ("market_regime_context", "market_regime_validation",
-                    "market_regime_context_note", "market_regime_report"):
+                    "market_regime_context_note", "market_regime_report",
+                    "market_outlook_context", "market_outlook_validation"):
             if key in final_state:
                 self.log_states_dict[str(trade_date)][key] = final_state[key]
 

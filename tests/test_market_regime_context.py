@@ -66,8 +66,8 @@ def test_stale_regime_date_must_match_validated_lstm_market_date():
 def test_same_date_relative_return_is_derived_for_downstream_only():
     state = state_for(snapshot())
     prompt = get_data_quality_instruction(state)
-    assert "ticker_minus_universe_return_20d: +12.00 percentage points" in prompt
-    assert "2026-08-18" in prompt
+    assert "ticker_minus_universe_return_20d" not in prompt
+    assert "MARKET REGIME CONTEXT" not in prompt
     assert "ticker_minus_universe_return_20d" not in get_analyst_context(state)
     stale = snapshot()
     stale["data_date"] = "2026-08-17"
@@ -130,7 +130,7 @@ def test_invalid_optional_context_is_unavailable_not_fatal(path, value):
     assert state["market_regime_validation"]["status"] == "UNAVAILABLE"
     assert "MARKET_REGIME_UNAVAILABLE" in state["data_quality_tags"]
     assert "mean_return_5d:" not in state["market_regime_context_note"]
-    assert "missing facts" in get_data_quality_instruction(state).lower()
+    assert "market regime" not in get_data_quality_instruction(state).lower()
     assert state["analysis_status"] == "COMPLETE"
 
 
@@ -159,7 +159,7 @@ def test_unavailable_never_leaks_direction_even_with_supplied_values():
     context["status"] = "UNAVAILABLE"
     state = state_for(context)
     assert "mean_return_20d:" not in get_analyst_context(state)
-    assert "no direction" in get_analyst_context(state).lower()
+    assert "MARKET REGIME CONTEXT" not in get_analyst_context(state)
     assert "MARKET_REGIME_UNAVAILABLE" in state["data_quality_tags"]
 
 
@@ -167,13 +167,13 @@ def test_unavailable_never_leaks_direction_even_with_supplied_values():
     market_analyst.create_market_analyst, news_analyst.create_news_analyst,
     sentiment_analyst.create_sentiment_analyst, fundamentals_analyst.create_fundamentals_analyst,
 ])
-def test_all_independent_analyst_prompts_receive_only_neutral_regime_facts(factory):
+def test_independent_analysts_do_not_receive_market_outlook_or_regime_facts(factory):
     capture = CapturePrompts()
     factory(ToolModel(responses=["Observed facts reviewed."], callbacks=[capture]))(state_for(snapshot()))
     assert capture.prompts
     for prompt in capture.prompts:
-        assert "mean_return_20d: -7.00%" in prompt
-        assert "2026-08-18" in prompt
+        assert "mean_return_20d: -7.00%" not in prompt
+        assert "MARKET OUTLOOK" not in prompt
         assert "0.806" not in prompt and "Candidate Rank" not in prompt
         assert "pullback within established momentum" not in prompt
         assert "REGIME STRATEGY CAVEAT" not in prompt
@@ -185,34 +185,47 @@ def test_all_independent_analyst_prompts_receive_only_neutral_regime_facts(facto
     portfolio_manager.create_portfolio_manager, aggressive_debator.create_aggressive_debator,
     conservative_debator.create_conservative_debator, neutral_debator.create_neutral_debator,
 ])
-def test_downstream_prompts_receive_facts_and_conditional_strategy_caveat(factory):
+def test_downstream_prompts_receive_shared_market_outlook_without_raw_regime(factory):
+    from tests.test_market_outlook import outlook
+    state = state_for(snapshot())
+    state.update(Propagator().create_initial_state(
+        "EXAMPLE.NS", "2026-08-19", market_regime_context=snapshot(),
+        market_outlook_context=outlook(), lstm_signal_context=dated_lstm_context(),
+    ))
     capture = CapturePrompts()
-    factory(ToolModel(responses=["**Rating**: Hold\n**Action**: Hold"], callbacks=[capture]))(state_for(snapshot()))
+    factory(ToolModel(responses=["**Rating**: Hold\n**Action**: Hold"], callbacks=[capture]))(state)
     prompt = capture.prompts[0]
-    assert "mean_return_20d: -7.00%" in prompt
-    assert "REGIME STRATEGY CAVEAT" in prompt
-    assert "high score does not establish safety" in prompt
-    assert "not calibrated bull/bear probabilities" in prompt
+    assert "MARKET OUTLOOK" in prompt
+    assert "MIXED" in prompt
+    assert "REGIME STRATEGY CAVEAT" not in prompt
     assert "not an automatic HOLD" in prompt
 
 
 @pytest.mark.parametrize("factory", [trader.create_trader, portfolio_manager.create_portfolio_manager])
 @pytest.mark.parametrize("status", ["COMPLETE", "UNAVAILABLE"])
-def test_entry_synthesis_reconciles_strongest_contradiction_and_horizon(factory, status):
+def test_entry_synthesis_keeps_trade_objective_and_outlook_advisory(factory, status):
+    from tests.test_market_outlook import outlook
     context = snapshot()
     context["status"] = status
+    assessment = outlook()
+    assessment["market_regime_context"] = context
+    state = Propagator().create_initial_state(
+        "EXAMPLE.NS", "2026-08-19", market_regime_context=context,
+        market_outlook_context=assessment, lstm_signal_context=dated_lstm_context(),
+    )
+    state.update(investment_plan="Review evidence.", trader_investment_plan="Review evidence.")
     capture = CapturePrompts()
-    factory(ToolModel(responses=["**Rating**: Hold\n**Action**: Hold"], callbacks=[capture]))(state_for(context))
+    factory(ToolModel(responses=["**Rating**: Hold\n**Action**: Hold"], callbacks=[capture]))(state)
     prompt = capture.prompts[0]
-    assert "strongest contradictory evidence" in prompt
-    assert "within 7 exchange sessions" in prompt
-    assert "confirmed reversal, catalyst, or relative strength" in prompt
+    assert "target" in prompt.lower() and "stop" in prompt.lower()
+    assert "MARKET OUTLOOK" in prompt
+    assert ("UNKNOWN" in prompt) is (status == "UNAVAILABLE")
 
 
 def test_regime_only_context_does_not_enable_lstm_caveat():
     state = state_for(snapshot(), lstm=False)
     prompt = get_data_quality_instruction(state)
-    assert "mean_return_20d: -7.00%" in prompt
+    assert "mean_return_20d: -7.00%" not in prompt
     assert "REGIME STRATEGY CAVEAT" not in prompt
 
 
@@ -304,6 +317,9 @@ def test_public_graph_path_persists_exact_snapshot_and_reports(tmp_path, action,
     elif regime_status == "STALE":
         context["data_date"] = "2026-08-17"
     kwargs = {} if regime_status == "OMITTED" else {"market_regime_context": context}
+    if regime_status == "COMPLETE":
+        from tests.test_market_outlook import outlook
+        kwargs["market_outlook_context"] = outlook()
     state, signal = graph.propagate("EXAMPLE.NS", "2026-08-19", lstm_signal_context=dated_lstm_context(), **kwargs)
     assert signal == action
     assert state["analysis_status"] == "COMPLETE"
@@ -317,6 +333,9 @@ def test_public_graph_path_persists_exact_snapshot_and_reports(tmp_path, action,
         return
     assert state["market_regime_context"] == context
     assert saved["market_regime_context"] == context
+    if regime_status == "COMPLETE":
+        assert saved["market_outlook_context"]["stance"] == "MIXED"
+        assert "## Market Outlook" in report
     if regime_status in ("UNAVAILABLE", "STALE"):
         assert "MARKET_REGIME_UNAVAILABLE" in state["data_quality_tags"]
         assert "mean_return_20d:" not in report
@@ -362,7 +381,7 @@ def test_partial_missing_metric_is_not_checked_as_a_supplied_number():
     context["missing_fields"] = ["mean_return_20d"]
     state = state_for(context)
     assert state["market_regime_validation"]["status"] == "PARTIAL"
-    assert "mean_return_20d: unavailable" in get_analyst_context(state)
+    assert "mean_return_20d: unavailable" not in get_analyst_context(state)
     assert not any("REGIME_NUMERIC_CONFLICT" in issue for issue in decision_grounding_issues(
         "Universe mean_return_20d: +7.00%", state,
     ))
