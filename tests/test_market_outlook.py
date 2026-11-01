@@ -20,6 +20,11 @@ class FakeStructured:
 
     def invoke(self, prompt):
         self.prompts.append(prompt)
+        if isinstance(self.result, list):
+            value = self.result.pop(0)
+            if isinstance(value, Exception):
+                raise value
+            return value
         return self.result
 
 
@@ -180,6 +185,57 @@ def test_directional_outlook_requires_counterevidence_and_uncertainty():
     value["uncertainties"] = []
     assert "directional outlook requires supporting and opposing evidence" in validate_market_outlook(value, "2026-08-19")
     assert "directional outlook must state forecast uncertainty" in validate_market_outlook(value, "2026-08-19")
+
+
+def test_missing_news_cannot_be_presented_as_absence_of_catalysts():
+    value = outlook()
+    value["stance"] = "ADVERSE"
+    value["summary"] = "In the absence of incoming news or fundamental catalysts, weakness will persist."
+    assert "unavailable news cannot support a directional market claim" in validate_market_outlook(value, "2026-08-19")
+
+
+def test_missing_news_vacuum_is_not_directional_evidence():
+    value = outlook()
+    value["summary"] = "A vacuum of news-driven catalysts prevents a sustained rally."
+    assert "unavailable news cannot support a directional market claim" in validate_market_outlook(value, "2026-08-19")
+
+
+def test_missing_news_uncertainty_is_not_a_bearish_claim():
+    value = outlook()
+    value["uncertainties"] = ["Market news was unavailable; a catalyst could reverse weakness."]
+    assert validate_market_outlook(value, "2026-08-19") == []
+
+
+def test_assessment_degrades_to_unknown_when_missing_news_is_used_as_bearish_evidence():
+    model = FakeModel(MarketOutlookDecision(
+        stance="ADVERSE", summary="No incoming news or catalysts can reverse the weakness.",
+        supporting_evidence=["Breadth is weak."],
+        opposing_evidence=["A rebound could still occur."],
+        uncertainties=["The next sessions are uncertain."],
+    ))
+    result = assess_market_outlook(snapshot(), "2026-08-19", model)
+    assert result["stance"] == "UNKNOWN"
+    assert "failed validation" in result["uncertainties"][0]
+
+
+def test_invalid_news_claim_gets_one_bounded_evidence_repair():
+    invalid = MarketOutlookDecision(
+        stance="ADVERSE", summary="No catalysts can reverse the weakness.",
+        supporting_evidence=["Breadth is weak."],
+        opposing_evidence=["A rebound could still occur."],
+        uncertainties=["The next sessions are uncertain."],
+    )
+    corrected = MarketOutlookDecision(
+        stance="MIXED", summary="Breadth is weak but a rebound remains plausible.",
+        supporting_evidence=["Five-session universe return is negative."],
+        opposing_evidence=["The near-term direction is not established."],
+        uncertainties=["Market news is unavailable."],
+    )
+    model = FakeModel([invalid, corrected])
+    result = assess_market_outlook(snapshot(), "2026-08-19", model)
+    assert result["stance"] == "MIXED"
+    assert len(model.structured.prompts) == 2
+    assert "unavailable news cannot support a directional market claim" in model.structured.prompts[1]
 
 
 def test_outlook_source_mismatch_is_audited_and_not_used():

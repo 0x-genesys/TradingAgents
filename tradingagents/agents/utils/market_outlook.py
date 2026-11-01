@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from tradingagents.agents.utils.market_regime_context import (
     render_market_regime_context,
@@ -51,6 +52,13 @@ def validate_market_outlook(outlook: dict, run_date: str, lstm_data_date: str | 
         errors.append("market news status must be OK or UNAVAILABLE")
     if not isinstance(outlook.get("news_text"), str):
         errors.append("market news text must be a string")
+    if outlook.get("news_status") == "UNAVAILABLE":
+        directional_claims = " ".join(str(outlook.get(key, "")) for key in ("summary", "supporting_evidence"))
+        opposing_claims = str(outlook.get("opposing_evidence", ""))
+        missing_news_claim = r"\b(?:absence|lack|no|vacuum)\s+(?:of\s+)?(?:[\w-]+\s+){0,4}(?:news|headlines|catalysts?)\b"
+        if (re.search(r"\b(?:news|headlines?|catalysts?)\b", directional_claims, re.I)
+                or re.search(missing_news_claim, opposing_claims, re.I)):
+            errors.append("unavailable news cannot support a directional market claim")
     try:
         if date.fromisoformat(str(outlook.get("data_date"))) >= date.fromisoformat(run_date):
             errors.append("market outlook contains future or same-day price data")
@@ -75,7 +83,7 @@ def _unknown(snapshot: dict, run_date: str, reason: str, news_text: str) -> dict
 
 
 def assess_market_outlook(snapshot: dict, run_date: str, llm, *, news_text: str = "") -> dict:
-    """Make one bounded LLM call; malformed output degrades to UNKNOWN, never ADVERSE."""
+    """Assess once, with at most one correction; unresolved output is UNKNOWN."""
     news_text = (news_text or "")[:6000]
     validation = validate_market_regime_context(snapshot, run_date)
     if validation["status"] == "UNAVAILABLE":
@@ -88,16 +96,26 @@ def assess_market_outlook(snapshot: dict, run_date: str, llm, *, news_text: str 
         "evidence and explicitly state the strongest counterargument. An ADVERSE stance "
         "requires evidence of near-term continuation risk, not merely low SMA breadth. "
         "If the future direction is unresolved, use MIXED or UNKNOWN. Missing news "
-        "unavailable is not bearish evidence. Never claim a calibrated probability. "
+        "unavailable is not bearish evidence. If news is unavailable, never assert "
+        "that there are no headlines or catalysts; mark that gap as uncertainty. "
+        "Never claim a calibrated probability. "
         "Use only the dated facts and news below; do not invent an index move, headline, "
         "catalyst, or future observation.\n\n"
         + render_market_regime_context(snapshot, validation)
         + "\n\nMarket news (optional, may be unavailable):\n"
         + (news_text if news_text else "UNAVAILABLE - not directional evidence")
     )
-    try:
-        decision = llm.with_structured_output(MarketOutlookDecision).invoke(prompt)
-        decision = MarketOutlookDecision.model_validate(decision)
+    for attempt in range(2):
+        try:
+            decision = llm.with_structured_output(MarketOutlookDecision).invoke(prompt)
+            decision = MarketOutlookDecision.model_validate(decision)
+        except ValidationError:
+            if attempt == 0:
+                prompt += "\n\nThe previous structured response was invalid. Return all required fields with evidence from the supplied facts only."
+                continue
+            return _unknown(snapshot, run_date, "Market Outlook model unavailable: ValidationError", news_text)
+        except Exception as exc:
+            return _unknown(snapshot, run_date, f"Market Outlook model unavailable: {type(exc).__name__}", news_text)
         result = {
             "schema_version": 1, "run_date": run_date,
             "data_date": snapshot["data_date"], "horizon_exchange_sessions": 3,
@@ -109,15 +127,23 @@ def assess_market_outlook(snapshot: dict, run_date: str, llm, *, news_text: str 
         from tradingagents.agents.utils.grounding import find_regime_evidence_issues
 
         claim_text = "\n".join([result["summary"], *result["supporting_evidence"], *result["opposing_evidence"]])
-        if find_regime_evidence_issues(claim_text, {
+        metric_issues = find_regime_evidence_issues(claim_text, {
             "market_regime_context": snapshot, "market_regime_validation": validation,
-        }):
-            return _unknown(snapshot, run_date, "Generated outlook conflicts with dated market metrics.", news_text)
-        if validate_market_outlook(result, run_date):
-            return _unknown(snapshot, run_date, "Generated outlook failed validation.", news_text)
-        return result
-    except Exception as exc:
-        return _unknown(snapshot, run_date, f"Market Outlook model unavailable: {type(exc).__name__}", news_text)
+        })
+        errors = validate_market_outlook(result, run_date)
+        if not metric_issues and not errors:
+            return result
+        if attempt == 1:
+            reason = "Generated outlook conflicts with dated market metrics." if metric_issues else "Generated outlook failed validation."
+            return _unknown(snapshot, run_date, reason, news_text)
+        prompt += (
+            "\n\nYour previous assessment failed evidence validation. Correct it using only "
+            "the supplied dated source. Missing news is uncertainty, never evidence "
+            "that catalysts are absent. You may change stance if warranted. Errors: "
+            + "; ".join(metric_issues + errors)
+            + "\nPrevious response: " + json.dumps(decision.model_dump(), ensure_ascii=False)
+        )
+    return _unknown(snapshot, run_date, "Market Outlook could not be validated.", news_text)
 
 
 def get_market_outlook_instruction(state: dict) -> str:
