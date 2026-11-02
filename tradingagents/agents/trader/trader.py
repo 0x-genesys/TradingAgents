@@ -20,7 +20,6 @@ from tradingagents.agents.utils.structured import (
     bind_structured,
     invoke_structured_or_freetext,
 )
-from tradingagents.agents.utils.market_outlook import get_market_outlook_instruction
 
 
 def create_trader(llm):
@@ -59,7 +58,6 @@ def create_trader(llm):
                     + entry_policy
                     + "When LSTM evidence is supplied, fill every LSTM thesis field and explain agreement or disagreement using verified current evidence."
                     + get_data_quality_instruction(state)
-                    + get_market_outlook_instruction(state)
                     + get_language_instruction()
                 ),
             },

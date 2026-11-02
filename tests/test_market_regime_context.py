@@ -6,7 +6,7 @@ from langgraph.graph import END, StateGraph
 from pydantic import ValidationError
 
 from tradingagents.agents.schemas import (
-    PortfolioDecision, TraderProposal, render_pm_decision, render_trader_proposal,
+    PortfolioDecision, ResearchPlan, TraderProposal, render_pm_decision, render_trader_proposal,
 )
 from tradingagents.agents.utils.agent_states import AgentState
 from tradingagents.agents.utils.agent_utils import get_analyst_context, get_data_quality_instruction
@@ -182,10 +182,26 @@ def test_independent_analysts_do_not_receive_market_outlook_or_regime_facts(fact
 @pytest.mark.parametrize("factory", [
     bull_researcher.create_bull_researcher, bear_researcher.create_bear_researcher,
     research_manager.create_research_manager, trader.create_trader,
+])
+def test_ticker_thesis_prompts_do_not_receive_market_outlook(factory):
+    from tests.test_market_outlook import outlook
+    state = state_for(snapshot())
+    state.update(Propagator().create_initial_state(
+        "EXAMPLE.NS", "2026-08-19", market_regime_context=snapshot(),
+        market_outlook_context=outlook(), lstm_signal_context=dated_lstm_context(),
+    ))
+    capture = CapturePrompts()
+    factory(ToolModel(responses=["**Rating**: Hold\n**Action**: Hold"], callbacks=[capture]))(state)
+    prompt = capture.prompts[0]
+    assert "MARKET OUTLOOK" not in prompt
+    assert "mean_return_20d: -7.00%" not in prompt
+
+
+@pytest.mark.parametrize("factory", [
     portfolio_manager.create_portfolio_manager, aggressive_debator.create_aggressive_debator,
     conservative_debator.create_conservative_debator, neutral_debator.create_neutral_debator,
 ])
-def test_downstream_prompts_receive_shared_market_outlook_without_raw_regime(factory):
+def test_risk_stage_prompts_receive_shared_market_outlook_without_raw_regime(factory):
     from tests.test_market_outlook import outlook
     state = state_for(snapshot())
     state.update(Propagator().create_initial_state(
@@ -201,7 +217,7 @@ def test_downstream_prompts_receive_shared_market_outlook_without_raw_regime(fac
     assert "not an automatic HOLD" in prompt
 
 
-@pytest.mark.parametrize("factory", [trader.create_trader, portfolio_manager.create_portfolio_manager])
+@pytest.mark.parametrize("factory", [portfolio_manager.create_portfolio_manager])
 @pytest.mark.parametrize("status", ["COMPLETE", "UNAVAILABLE"])
 def test_entry_synthesis_keeps_trade_objective_and_outlook_advisory(factory, status):
     from tests.test_market_outlook import outlook
@@ -220,6 +236,39 @@ def test_entry_synthesis_keeps_trade_objective_and_outlook_advisory(factory, sta
     assert "target" in prompt.lower() and "stop" in prompt.lower()
     assert "MARKET OUTLOOK" in prompt
     assert ("UNKNOWN" in prompt) is (status == "UNAVAILABLE")
+    assert "one market-level source" in prompt
+
+
+def test_portfolio_manager_without_outlook_has_no_market_routing_instruction():
+    state = state_for(snapshot())
+    capture = CapturePrompts()
+    portfolio_manager.create_portfolio_manager(
+        ToolModel(responses=["**Rating**: Hold"], callbacks=[capture])
+    )(state)
+    assert "MARKET OUTLOOK" not in capture.prompts[0]
+    assert "one market-level source" not in capture.prompts[0]
+
+
+def test_trader_keeps_trade_objective_without_market_outlook():
+    from tests.test_market_outlook import outlook
+    state = Propagator().create_initial_state(
+        "EXAMPLE.NS", "2026-08-19", market_regime_context=snapshot(),
+        market_outlook_context=outlook(), lstm_signal_context=dated_lstm_context(),
+    )
+    state.update(investment_plan="Review evidence.")
+    capture = CapturePrompts()
+    trader.create_trader(ToolModel(responses=["**Action**: Hold"], callbacks=[capture]))(state)
+    prompt = capture.prompts[0]
+    assert "target" in prompt.lower() and "stop" in prompt.lower()
+    assert "MARKET OUTLOOK" not in prompt
+
+
+def test_only_portfolio_decision_schema_has_regime_fit_fields():
+    for model in (ResearchPlan, TraderProposal):
+        assert "regime_fit_assessment" not in model.model_fields
+        assert "regime_fit_reason" not in model.model_fields
+    assert "regime_fit_assessment" in PortfolioDecision.model_fields
+    assert "regime_fit_reason" in PortfolioDecision.model_fields
 
 
 def test_regime_only_context_does_not_enable_lstm_caveat():
@@ -230,18 +279,15 @@ def test_regime_only_context_does_not_enable_lstm_caveat():
 
 
 @pytest.mark.parametrize("assessment", ["SUPPORTIVE", "ADVERSE", "MIXED", "UNKNOWN"])
-@pytest.mark.parametrize("model,renderer,kwargs", [
-    (TraderProposal, render_trader_proposal, {"action": "Buy", "reasoning": "Entry evidence."}),
-    (PortfolioDecision, render_pm_decision, {"rating": "Sell", "executive_summary": "Avoid.", "investment_thesis": "Adverse evidence."}),
-])
-def test_optional_regime_schema_and_rendering(assessment, model, renderer, kwargs):
-    output = model(**kwargs, regime_fit_assessment=assessment, regime_fit_reason="Dated breadth vs entry support.")
-    text = renderer(output)
+def test_optional_regime_schema_and_rendering(assessment):
+    kwargs = {"rating": "Sell", "executive_summary": "Avoid.", "investment_thesis": "Adverse evidence."}
+    output = PortfolioDecision(**kwargs, regime_fit_assessment=assessment, regime_fit_reason="Dated breadth vs entry support.")
+    text = render_pm_decision(output)
     assert f"**Regime Fit Assessment**: {assessment}" in text
     assert "**Regime Fit Reason**: Dated breadth vs entry support." in text
-    assert "Regime Fit" not in renderer(model(**kwargs))
+    assert "Regime Fit" not in render_pm_decision(PortfolioDecision(**kwargs))
     with pytest.raises(ValidationError):
-        model(**kwargs, regime_fit_assessment="BULLISH")
+        PortfolioDecision(**kwargs, regime_fit_assessment="BULLISH")
 
 
 @pytest.mark.parametrize("claim,invalid", [

@@ -3,7 +3,6 @@ from tradingagents.agents.utils.agent_utils import (
     get_language_instruction,
     sanitize_agent_output,
 )
-from tradingagents.agents.utils.market_outlook import get_market_outlook_instruction
 
 
 def create_bull_researcher(llm):
@@ -47,7 +46,7 @@ Latest world affairs news: {news_report}
 Conversation history of the debate: {history}
 Last bear argument: {current_response}
 Use this information to deliver a compelling bull argument, refute the bear's concerns, and engage in a dynamic debate that demonstrates the strengths of the bull position.
-""" + get_data_quality_instruction(state) + get_market_outlook_instruction(state) + get_language_instruction()
+""" + get_data_quality_instruction(state) + get_language_instruction()
 
         response = llm.invoke(prompt)
 

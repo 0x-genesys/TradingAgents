@@ -52,6 +52,12 @@ def create_portfolio_manager(llm):
         ctx_line = f"\n\n---\nIMPORTANT CONTEXT — Trade parameters: {ctx}\nRate this as a SHORT-TERM trade, not a long-term investment. Valuation multiples (P/E, EV/EBITDA) are largely irrelevant for this duration. The decision objective is to reach the fixed target before the fixed stop within the given horizon; do not invent replacement levels." if ctx else ""
         lstm_ctx = state.get("lstm_context_note", "")
         lstm_line = f"\n\n---\n{lstm_ctx}" if lstm_ctx else ""
+        outlook_policy = (
+            " Treat the shared Market Outlook repeated in risk arguments as one "
+            "market-level source, not independent corroboration. Reconcile it "
+            "with ticker evidence; it does not override the target-before-stop test."
+            if state.get("market_outlook_context") else ""
+        )
 
         rating_policy = ENTRY_RATING_SCALE if state.get("lstm_signal_context") else """
 **Rating Scale** (use exactly one):
@@ -79,7 +85,7 @@ Be decisive and ground every conclusion in specific evidence from the analysts. 
 
 ---
 
-Ground every conclusion in specific evidence from the analysts.{get_data_quality_instruction(state)}{get_market_outlook_instruction(state)}{get_language_instruction()}"""
+Ground every conclusion in specific evidence from the analysts.{outlook_policy}{get_data_quality_instruction(state)}{get_market_outlook_instruction(state)}{get_language_instruction()}"""
 
         final_trade_decision = invoke_structured_or_freetext(
             structured_llm,

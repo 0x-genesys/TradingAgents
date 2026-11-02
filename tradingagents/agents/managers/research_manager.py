@@ -16,7 +16,6 @@ from tradingagents.agents.utils.structured import (
     bind_structured,
     invoke_structured_or_freetext,
 )
-from tradingagents.agents.utils.market_outlook import get_market_outlook_instruction
 
 
 def create_research_manager(llm):
@@ -56,7 +55,7 @@ Use Hold as the default outcome when neither side proves a short-term edge. A be
 ---
 
 **Debate History:**
-{history}""" + get_data_quality_instruction(state) + get_market_outlook_instruction(state) + get_language_instruction()
+{history}""" + get_data_quality_instruction(state) + get_language_instruction()
 
         investment_plan = invoke_structured_or_freetext(
             structured_llm,

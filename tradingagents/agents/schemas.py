@@ -78,23 +78,6 @@ class RegimeFitAssessment(str, Enum):
 class EntryEvidence(BaseModel):
     """Explicit uncertainty reasons; omitted for legacy/standalone responses."""
 
-    regime_fit_assessment: Optional[RegimeFitAssessment] = Field(
-        default=None,
-        description=(
-            "When a dated Market Outlook is supplied, assess its fit to the entry: "
-            "SUPPORTIVE, ADVERSE, MIXED, or UNKNOWN. UNKNOWN means unavailable facts. "
-            "This is not a calibrated probability or an automatic action rule. Omit otherwise."
-        ),
-    )
-    regime_fit_reason: Optional[str] = Field(
-        default=None,
-        description=(
-            "When a dated Market Outlook is supplied, reconcile observed entry support "
-            "with the strongest contradictory evidence and why target before stop is "
-            "supported, unsupported, or unresolved within the supplied session horizon. "
-            "Separate missing facts from forecast uncertainty. Omit otherwise."
-        ),
-    )
     evidence_limitation: Optional[EvidenceLimitation] = Field(
         default=None,
         description=(
@@ -123,10 +106,12 @@ class EntryEvidence(BaseModel):
 
 def _render_evidence_limitations(evidence: EntryEvidence) -> list[str]:
     parts = []
-    if evidence.regime_fit_assessment is not None:
-        parts.extend(["", f"**Regime Fit Assessment**: {evidence.regime_fit_assessment.value}"])
-    if evidence.regime_fit_reason is not None:
-        parts.extend(["", f"**Regime Fit Reason**: {evidence.regime_fit_reason}"])
+    regime_fit_assessment = getattr(evidence, "regime_fit_assessment", None)
+    regime_fit_reason = getattr(evidence, "regime_fit_reason", None)
+    if regime_fit_assessment is not None:
+        parts.extend(["", f"**Regime Fit Assessment**: {regime_fit_assessment.value}"])
+    if regime_fit_reason is not None:
+        parts.extend(["", f"**Regime Fit Reason**: {regime_fit_reason}"])
     if evidence.evidence_limitation is not None:
         parts.extend(["", f"**Evidence Limitation**: {evidence.evidence_limitation.value}"])
     for label, reasons in (
@@ -302,6 +287,24 @@ class PortfolioDecision(EntryEvidence):
     output instructions, so the prompt body only needs to convey context and
     the rating-scale guidance.
     """
+
+    regime_fit_assessment: Optional[RegimeFitAssessment] = Field(
+        default=None,
+        description=(
+            "When a dated Market Outlook is supplied, assess its fit to the entry: "
+            "SUPPORTIVE, ADVERSE, MIXED, or UNKNOWN. UNKNOWN means unavailable facts. "
+            "This is not a calibrated probability or an automatic action rule. Omit otherwise."
+        ),
+    )
+    regime_fit_reason: Optional[str] = Field(
+        default=None,
+        description=(
+            "When a dated Market Outlook is supplied, reconcile observed entry support "
+            "with the strongest contradictory evidence and why target before stop is "
+            "supported, unsupported, or unresolved within the supplied session horizon. "
+            "Separate missing facts from forecast uncertainty. Omit otherwise."
+        ),
+    )
 
     rating: PortfolioRating = Field(
         description=(
