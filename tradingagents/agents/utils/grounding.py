@@ -52,6 +52,8 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
         (r"SMA50", "sma50", 1),
     ]
     for clause in _clauses(text):
+        # The 14 in RSI-14 names the indicator period, not its measured value.
+        clause = re.sub(r"\bRSI(?:-\s*14|\s+14|\s*\(14\))(?!\d)", "RSI14", clause, flags=re.I)
         # Conditional scenarios and explicit denials are not asserted observations.
         hypothetical = bool(re.match(r"(?:if|suppose|assuming|hypothetically)\b", clause, re.I))
         if not hypothetical:

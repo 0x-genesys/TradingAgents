@@ -10,7 +10,7 @@ from tradingagents.agents.schemas import (
 )
 from tradingagents.agents.utils.agent_states import AgentState
 from tradingagents.agents.utils.agent_utils import get_analyst_context, get_data_quality_instruction
-from tradingagents.agents.utils.grounding import decision_grounding_issues
+from tradingagents.agents.utils.grounding import decision_grounding_issues, find_current_evidence_issues
 from tradingagents.graph.propagation import Propagator
 from tradingagents.graph.trading_graph import TradingAgentsGraph
 from tests.test_lstm_signal_context import (
@@ -235,7 +235,7 @@ def test_entry_synthesis_keeps_trade_objective_and_outlook_advisory(factory, sta
     prompt = capture.prompts[0]
     assert "target" in prompt.lower() and "stop" in prompt.lower()
     assert "MARKET OUTLOOK" in prompt
-    assert ("UNKNOWN" in prompt) is (status == "UNAVAILABLE")
+    assert ("MARKET OUTLOOK: UNKNOWN" in prompt) is (status == "UNAVAILABLE")
     assert "one market-level source" in prompt
 
 
@@ -341,6 +341,59 @@ def test_optional_regime_schema_and_rendering(assessment):
     assert "Regime Fit" not in render_pm_decision(PortfolioDecision(**kwargs))
     with pytest.raises(ValidationError):
         PortfolioDecision(**kwargs, regime_fit_assessment="BULLISH")
+
+
+def test_rsi_period_label_is_not_mistaken_for_observed_value():
+    state = state_for(snapshot())
+    state["lstm_signal_context"]["signal"]["technical_snapshot"]["values"]["rsi14"] = 30.353603
+    for text in ("RSI-14 at 30.35", "RSI 14 at 30.35", "RSI(14) at 30.35", "RSI14 at 30.35"):
+        assert not find_current_evidence_issues(text, state)
+    assert any("NUMERIC_CONFLICT: rsi14" in issue for issue in
+               find_current_evidence_issues("RSI-14 at 45.0", state))
+
+
+def test_portfolio_freetext_completes_missing_regime_fit_without_changing_action():
+    from tests.test_market_outlook import outlook
+    state = state_for(snapshot())
+    state.update(market_outlook_context=outlook())
+    capture = CapturePrompts()
+    llm = ToolModel(responses=[
+        "**Rating**: Buy\n**Investment Thesis**: The ticker setup remains actionable despite mixed market evidence.",
+        "**Rating**: Sell\n**Regime Fit Assessment**: MIXED\n"
+        "**Regime Fit Reason**: Mixed market evidence does not negate the ticker setup.",
+    ], callbacks=[capture])
+    result = portfolio_manager.create_portfolio_manager(llm)(state)
+    assert "**Rating**: Buy" in result["final_trade_decision"]
+    assert "**Regime Fit Assessment**: MIXED" in result["final_trade_decision"]
+    assert "**Regime Fit Reason**: Mixed market evidence" in result["final_trade_decision"]
+    assert len(capture.prompts) == 2
+
+
+def test_portfolio_freetext_flags_unfilled_regime_fit_without_fabricating_it():
+    from tests.test_market_outlook import outlook
+    state = state_for(snapshot())
+    state.update(market_outlook_context=outlook())
+    result = portfolio_manager.create_portfolio_manager(ToolModel(responses=[
+        "**Rating**: Hold\n**Investment Thesis**: Ticker evidence is inconclusive.",
+        "I cannot assess the regime fit.",
+    ]))(state)
+    assert "**Rating**: Hold" in result["final_trade_decision"]
+    assert "Regime Fit Assessment" not in result["final_trade_decision"]
+    assert "MISSING_REGIME_FIT" in result["data_quality_tags"]
+
+
+def test_portfolio_complete_regime_fit_needs_no_follow_up_call():
+    from tests.test_market_outlook import outlook
+    state = state_for(snapshot())
+    state.update(market_outlook_context=outlook())
+    capture = CapturePrompts()
+    result = portfolio_manager.create_portfolio_manager(ToolModel(responses=[
+        "**Rating**: Hold\n**Regime Fit Assessment**: MIXED\n"
+        "**Regime Fit Reason**: Mixed breadth leaves the ticker case uncertain.",
+    ], callbacks=[capture]))(state)
+    assert "**Regime Fit Assessment**: MIXED" in result["final_trade_decision"]
+    assert "MISSING_REGIME_FIT" not in result["data_quality_tags"]
+    assert len(capture.prompts) == 1
 
 
 @pytest.mark.parametrize("claim,invalid", [

@@ -10,8 +10,10 @@ back gracefully to free-text generation.
 
 from __future__ import annotations
 
+import re
+
 from tradingagents.agents.schemas import PortfolioDecision, render_pm_decision
-from tradingagents.agents.utils.grounding import repair_decision_grounding
+from tradingagents.agents.utils.grounding import decision_grounding_issues, repair_decision_grounding
 from tradingagents.agents.utils.entry_decision import ENTRY_RATING_SCALE
 from tradingagents.agents.utils.agent_utils import (
     apply_portfolio_manager_policy,
@@ -25,6 +27,53 @@ from tradingagents.agents.utils.structured import (
     invoke_structured_or_freetext,
 )
 from tradingagents.agents.utils.market_outlook import get_market_outlook_instruction
+
+
+_REGIME_ASSESSMENT = re.compile(
+    r"^\s*\*{0,2}Regime Fit Assessment\*{0,2}:\s*(SUPPORTIVE|ADVERSE|MIXED|UNKNOWN)[ \t]*$",
+    re.I | re.M,
+)
+_REGIME_REASON = re.compile(
+    r"^\s*\*{0,2}Regime Fit Reason\*{0,2}:[ \t]*(\S[^\n]*)$",
+    re.I | re.M,
+)
+_REGIME_LINE = re.compile(
+    r"^\s*\*{0,2}Regime Fit (?:Assessment|Reason)\*{0,2}:[^\n]*(?:\n|$)",
+    re.I | re.M,
+)
+
+
+def _complete_regime_fit(decision: str, state: dict, llm) -> tuple[str, list[str]]:
+    if not state.get("market_outlook_context"):
+        return decision, []
+    if _REGIME_ASSESSMENT.search(decision) and _REGIME_REASON.search(decision):
+        return decision, []
+    prompt = (
+        "Complete only the two missing market-regime fit fields for the Portfolio "
+        "Manager decision below. Return exactly two Markdown lines: "
+        "**Regime Fit Assessment**: SUPPORTIVE, ADVERSE, MIXED, or UNKNOWN; "
+        "**Regime Fit Reason**: a brief evidence-based explanation. "
+        "Assess whether the advisory market outlook supports this ticker's entry, "
+        "not just the market's direction. Do not make a new action or change the "
+        "existing rating. If the evidence is insufficient, choose UNKNOWN.\n"
+        + get_market_outlook_instruction(state)
+        + "\n\nExisting decision:\n" + decision
+    )
+    try:
+        supplement = llm.invoke(prompt).content
+    except Exception:
+        return decision, ["MISSING_REGIME_FIT"]
+    supplement, tags = sanitize_agent_output(supplement, state)
+    assessment = _REGIME_ASSESSMENT.search(supplement)
+    reason = _REGIME_REASON.search(supplement)
+    if not assessment or not reason or decision_grounding_issues(supplement, state):
+        return decision, tags + ["MISSING_REGIME_FIT"]
+    preserved = _REGIME_LINE.sub("", decision).rstrip()
+    completed = (
+        preserved + "\n\n**Regime Fit Assessment**: " + assessment.group(1).upper()
+        + "\n**Regime Fit Reason**: " + reason.group(1).strip()
+    )
+    return completed, tags
 
 
 def create_portfolio_manager(llm):
@@ -86,6 +135,13 @@ Be decisive and ground every conclusion in specific evidence from the analysts. 
 ---
 
 Ground every conclusion in specific evidence from the analysts.{outlook_policy}{get_data_quality_instruction(state)}{get_market_outlook_instruction(state)}{get_language_instruction()}"""
+        if state.get("market_outlook_context"):
+            prompt += (
+                "\n\nIn your final answer, include both **Regime Fit Assessment**: "
+                "SUPPORTIVE, ADVERSE, MIXED, or UNKNOWN and **Regime Fit Reason**: "
+                "a brief explanation of how the outlook fits this ticker's entry. "
+                "These fields are required even when using free-text output."
+            )
 
         final_trade_decision = invoke_structured_or_freetext(
             structured_llm,
@@ -108,6 +164,9 @@ Ground every conclusion in specific evidence from the analysts.{outlook_policy}{
             final_trade_decision, state
         )
         tags.extend(policy_tags)
+
+        final_trade_decision, regime_tags = _complete_regime_fit(final_trade_decision, state, llm)
+        tags.extend(regime_tags)
 
         new_risk_debate_state = {
             "judge_decision": final_trade_decision,
