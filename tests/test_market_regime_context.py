@@ -271,6 +271,59 @@ def test_only_portfolio_decision_schema_has_regime_fit_fields():
     assert "regime_fit_reason" in PortfolioDecision.model_fields
 
 
+@pytest.mark.parametrize("with_outlook", [False, True])
+def test_ticker_thesis_to_risk_debate_to_portfolio_manager_flow(with_outlook):
+    from tests.test_market_outlook import outlook
+
+    prompts = {}
+    workflow = StateGraph(AgentState)
+    workflow.add_node("prepare", lambda state: {
+        "market_report": "Ticker OHLC was reviewed.",
+        "sentiment_report": "No material sentiment evidence.",
+        "news_report": "No verified ticker catalyst.",
+        "fundamentals_report": "No near-term fundamental event.",
+    })
+    stages = [
+        ("bull", bull_researcher.create_bull_researcher, "Ticker upside case."),
+        ("bear", bear_researcher.create_bear_researcher, "Ticker downside case."),
+        ("research", research_manager.create_research_manager,
+         "**Recommendation**: Hold\n**Rationale**: Mixed ticker evidence.\n**Strategic Actions**: Stay flat."),
+        ("trader", trader.create_trader, "**Action**: Hold\n**Reasoning**: Mixed ticker evidence."),
+        ("aggressive", aggressive_debator.create_aggressive_debator, "Upside risk reviewed."),
+        ("conservative", conservative_debator.create_conservative_debator, "Downside risk reviewed."),
+        ("neutral", neutral_debator.create_neutral_debator, "Balanced risk reviewed."),
+        ("portfolio", portfolio_manager.create_portfolio_manager,
+         "**Rating**: Hold\n**Executive Summary**: Stay flat.\n**Investment Thesis**: Evidence is mixed."),
+    ]
+    previous = "prepare"
+    for name, factory, response in stages:
+        capture = CapturePrompts()
+        prompts[name] = capture
+        workflow.add_node(name, factory(ToolModel(responses=[response], callbacks=[capture])))
+        workflow.add_edge(previous, name)
+        previous = name
+    workflow.set_entry_point("prepare")
+    workflow.add_edge(previous, END)
+
+    state = Propagator().create_initial_state(
+        "EXAMPLE.NS", "2026-08-19", market_regime_context=snapshot(),
+        market_outlook_context=outlook() if with_outlook else None,
+        lstm_signal_context=dated_lstm_context(),
+    )
+    result = workflow.compile().invoke(state)
+
+    assert "**Rating**: Hold" in result["final_trade_decision"]
+    assert "Bull Analyst:" in result["investment_debate_state"]["history"]
+    assert "Bear Analyst:" in result["investment_debate_state"]["history"]
+    assert "Aggressive Analyst:" in result["risk_debate_state"]["history"]
+    assert "Conservative Analyst:" in result["risk_debate_state"]["history"]
+    assert "Neutral Analyst:" in result["risk_debate_state"]["history"]
+    for name in ("bull", "bear", "research", "trader"):
+        assert "MARKET OUTLOOK" not in prompts[name].prompts[0]
+    for name in ("aggressive", "conservative", "neutral", "portfolio"):
+        assert ("MARKET OUTLOOK" in prompts[name].prompts[0]) is with_outlook
+
+
 def test_regime_only_context_does_not_enable_lstm_caveat():
     state = state_for(snapshot(), lstm=False)
     prompt = get_data_quality_instruction(state)
