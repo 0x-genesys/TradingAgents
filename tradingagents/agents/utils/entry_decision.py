@@ -34,6 +34,20 @@ this path rather than treating expected pullback symptoms as automatic rejection
 The binary target/stop break-even rate is payoff arithmetic, not a measured
 forecast or a requirement to invent or verify a numerical win probability.
 
+EVIDENCE DISCIPLINE:
+Daily OHLC and relative volume do not directly measure institutional flows,
+order-book depth, absorption, or a liquidity vacuum. Label such interpretations
+as hypotheses, not verified facts, unless direct dated evidence supports them.
+Low participation can mean selling exhaustion or weak demand; compare both
+interpretations with price structure. A high-volume rejection is a risk flag,
+not proof of institutional distribution. Explain specific structural invalidation
+separately from a reversal that has simply not been confirmed yet. Never require
+confirmation universally, and never treat absence of invalidation as proof of BUY.
+Copy Candidate Rank from the supplied signal. Supporting and Contradicting
+Evidence must agree with the narrative: do not write None verified while citing
+verified facts there. A REJECTED thesis requires a specific Model Disagreement
+Reason. These requirements improve the explanation, not prescribe the action.
+
 In decision outputs, LSTM Thesis Assessment describes this entry objective:
 - SUPPORTED: evidence favors the target-before-stop entry; choose BUY.
 - REJECTED: verified adverse evidence argues against the entry; choose SELL.

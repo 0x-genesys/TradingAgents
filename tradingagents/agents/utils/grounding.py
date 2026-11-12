@@ -157,6 +157,37 @@ def _explicit_actions(text: str) -> dict[str, str]:
     )}
 
 
+def find_entry_evidence_issues(text: str, state: dict) -> list[str]:
+    """Flag explicit evidence overclaims without deciding the trade action."""
+    if 'lstm_signal_context' not in state:
+        return []
+    issues = []
+    for clause in _clauses(text):
+        if re.search(r'\b(?:buy|entry)\b.{0,40}\balways requires?\b.{0,50}(?:volume expansion|confirmation|positive MACD|catalyst)', clause, re.I):
+            issues.append('CONFIRMATION_REQUIREMENT: Do not impose universal breakout confirmation on a pullback entry. Explain ticker-specific target/stop evidence and distinguish forecast uncertainty from missing facts: ' + clause)
+        if (re.search(r'\bvolume\b', clause, re.I)
+                and re.search(r'\b(proves?|establishes?|denotes?|confirms?)\b', clause, re.I)
+                and re.search(r'institutional|liquidity vacuum|order.book depth', clause, re.I)
+                and not re.search(r'cannot|does not|hypothes|may|might|could', clause, re.I)):
+            issues.append('MICROSTRUCTURE_INFERENCE: Daily volume alone cannot establish institutional flows or order-book liquidity; qualify the inference or cite direct dated evidence: ' + clause)
+    normalized = re.sub(r'[*`]', '', text)
+    empty_evidence = all(re.search(
+        rf'{label} Evidence\s*:\s*(?:None(?: verified)?|N/A)\s*(?:\n|$)', normalized, re.I
+    ) for label in ('Supporting', 'Contradicting'))
+    if empty_evidence and re.search(r'\b(?:RSI14|SMA20|SMA50|SMA200|MACD|ATR)\b', normalized, re.I):
+        issues.append('EMPTY_EVIDENCE_FIELDS: The narrative discusses technical evidence but both evidence lists are empty. Reconcile the lists with supplied facts, or explain why these observations are unverified; do not invent evidence.')
+    expected_rank = ((state.get('lstm_signal_context') or {}).get('signal') or {}).get('rank')
+    rank = re.search(r'Candidate Rank\s*:\s*([^\n]+)', normalized, re.I)
+    if expected_rank is not None and rank and rank[1].strip().lstrip('#') != str(expected_rank):
+        issues.append(f'CANDIDATE_RANK: Use supplied candidate rank {expected_rank}, not {rank[1].strip()}.')
+    assessment = re.search(r'LSTM Thesis Assessment\s*:\s*(SUPPORTED|REJECTED|INSUFFICIENT_EVIDENCE)', normalized, re.I)
+    disagreement = re.search(r'Model Disagreement Reason\s*:\s*([^\n]+)', normalized, re.I)
+    if assessment and assessment[1].upper() == 'REJECTED' and (
+            not disagreement or disagreement[1].strip().lower() in {'none', 'n/a', 'null'}):
+        issues.append('MISSING_DISAGREEMENT: A rejected thesis requires the specific evidence supporting disagreement; do not invent a reason or change action automatically.')
+    return issues
+
+
 def decision_grounding_issues(text: str, state: dict) -> list[str]:
     return list(dict.fromkeys(
         find_unsupported_optional_source_claims(text, state)
@@ -164,6 +195,7 @@ def decision_grounding_issues(text: str, state: dict) -> list[str]:
         + find_trade_arithmetic_issues(text, state)
         + find_current_evidence_issues(text, state)
         + find_regime_evidence_issues(text, state)
+        + find_entry_evidence_issues(text, state)
     ))
 
 

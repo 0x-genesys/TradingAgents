@@ -534,8 +534,10 @@ def test_structured_decision_chain_preserves_actions_and_distinct_reasons(action
     state = _decision_state()
     evidence = dict(evidence_limitation=EvidenceLimitation(limitation), missing_inputs=missing, forecast_uncertainty=forecast)
     plan = ResearchPlan(recommendation=action, rationale="Dated market evidence assessed.", strategic_actions="Evaluate the new entry.", **evidence)
-    proposal = TraderProposal(action=action, reasoning="Weigh target versus stop within the horizon.", lstm_thesis_assessment=assessment, **evidence)
-    decision = PortfolioDecision(rating=action, executive_summary="New long entry decision.", investment_thesis="Dated market evidence assessed.", lstm_thesis_assessment=assessment, **evidence)
+    thesis_fields = dict(candidate_rank=state['lstm_signal_context']['signal']['rank'],
+                         model_disagreement_reason='Verified support breakdown argues against entry.' if assessment == 'REJECTED' else None)
+    proposal = TraderProposal(action=action, reasoning="Weigh target versus stop within the horizon.", lstm_thesis_assessment=assessment, **thesis_fields, **evidence)
+    decision = PortfolioDecision(rating=action, executive_summary="New long entry decision.", investment_thesis="Dated market evidence assessed.", lstm_thesis_assessment=assessment, **thesis_fields, **evidence)
     for factory, obj, field, renderer in [
         (research_manager.create_research_manager, plan, "investment_plan", render_research_plan),
         (trader.create_trader, proposal, "trader_investment_plan", render_trader_proposal),
