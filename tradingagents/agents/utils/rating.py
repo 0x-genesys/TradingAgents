@@ -27,6 +27,28 @@ _RATING_SET = {r.lower() for r in RATINGS_5_TIER}
 _RATING_LABEL_RE = re.compile(r"rating.*?[:\-][\s*]*(\w+)", re.IGNORECASE)
 
 
+def explicit_decisions(text: str) -> list[tuple[str, str]]:
+    """Read labeled decisions, never infer an action from narrative mentions."""
+    normalized = re.sub(r'[*`]', '', text)
+    return [(label.lower(), action.capitalize()) for label, action in re.findall(
+        r'\b(FINAL TRADING DECISION|FINAL DECISION|FINAL TRANSACTION PROPOSAL|'
+        r'DECISION RATING|RATING|ACTION|RECOMMENDATION)\s*[:\-]\s*'
+        r'(Buy|Hold|Sell|Overweight|Underweight)\b', normalized, re.I)]
+
+
+def primary_decisions(text: str) -> list[str]:
+    """Prefer the final decision over quoted upstream recommendations."""
+    decisions = explicit_decisions(text)
+    for labels in (
+        {'final decision', 'final trading decision', 'decision rating'},
+        {'rating'}, {'final transaction proposal'}, {'action'}, {'recommendation'},
+    ):
+        actions = [action for label, action in decisions if label in labels]
+        if actions:
+            return actions
+    return []
+
+
 def parse_rating(text: str, default: str = "Hold") -> str:
     """Heuristically extract a 5-tier rating from prose text.
 
@@ -36,6 +58,9 @@ def parse_rating(text: str, default: str = "Hold") -> str:
 
     Returns a Title-cased rating string, or ``default`` if no rating word appears.
     """
+    decisions = primary_decisions(text)
+    if decisions:
+        return decisions[-1]
     for line in text.splitlines():
         m = _RATING_LABEL_RE.search(line)
         if m and m.group(1).lower() in _RATING_SET:

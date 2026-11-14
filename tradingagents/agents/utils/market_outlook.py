@@ -169,5 +169,9 @@ def get_market_outlook_instruction(state: dict) -> str:
         "or a ticker BUY/SELL instruction. If ADVERSE, test whether this ticker's "
         "verified setup can reach its target despite market risk. If MIXED or "
         "SUPPORTIVE, do not add a market-wide objection without independent evidence. "
-        "The ticker's target-before-stop evidence controls the final decision."
+        "The ticker's target-before-stop evidence controls the final decision. "
+        "When using macro news as a ticker risk, name the dated event/source and "
+        "explain the ticker or sector transmission as a hypothesis, separate from "
+        "measured price/breadth. Do not invent missing source details. An unsupported "
+        "transmission is uncertainty, not established bearish evidence."
     )

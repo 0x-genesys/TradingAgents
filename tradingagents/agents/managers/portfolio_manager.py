@@ -142,6 +142,17 @@ Ground every conclusion in specific evidence from the analysts.{outlook_policy}{
                 "a brief explanation of how the outlook fits this ticker's entry. "
                 "These fields are required even when using free-text output."
             )
+        if state.get("lstm_signal_context"):
+            prompt += (
+                "\nIf the Trader proposes BUY and you choose HOLD or SELL, include "
+                "**Trader Disagreement Reason**: the precise dated fact or different "
+                "weighting that outweighs the Trader's strongest supporting case. "
+                "New data is not required; independent disagreement remains allowed. "
+                "Repeated caution is not independent corroboration. For macro claims, "
+                "identify the dated event/source and explain the ticker or sector "
+                "transmission as a hypothesis, separate from measured price/breadth. "
+                "No verified transmission means uncertainty, not automatic bearish evidence."
+            )
 
         final_trade_decision = invoke_structured_or_freetext(
             structured_llm,

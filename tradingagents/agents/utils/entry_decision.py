@@ -33,6 +33,13 @@ the horizon. Weak indicators can matter, but explain their specific impact on
 this path rather than treating expected pullback symptoms as automatic rejection.
 The binary target/stop break-even rate is payoff arithmetic, not a measured
 forecast or a requirement to invent or verify a numerical win probability.
+For each resistance or proposed confirmation level, compare its actual price with
+entry and the fixed target. A level above the target need not be crossed to book
+the target. Explain any indirect risk separately; do not call it a mandatory
+target-path barrier. Distinguish a support break from merely trading below a high.
+Supporting Evidence always means evidence for the upward LSTM thesis, even when
+your action is SELL. Contradicting Evidence means evidence against that thesis,
+not evidence against your own rating. Do not swap these meanings with the action.
 
 EVIDENCE DISCIPLINE:
 Daily OHLC and relative volume do not directly measure institutional flows,

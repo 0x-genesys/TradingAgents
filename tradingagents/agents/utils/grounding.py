@@ -16,6 +16,7 @@ from tradingagents.agents.utils.agent_utils import (
 )
 from tradingagents.agents.utils.structured import invoke_structured_or_freetext
 from tradingagents.agents.utils.lstm_context import fixed_trade_facts
+from tradingagents.agents.utils.rating import primary_decisions
 
 
 def _clauses(text: str) -> list[str]:
@@ -152,11 +153,8 @@ def find_regime_evidence_issues(text: str, state: dict) -> list[str]:
     return list(dict.fromkeys(issues))
 
 
-def _explicit_actions(text: str) -> dict[str, str]:
-    return {label.lower(): value.lower() for label, value in re.findall(
-        r"(?:\*\*)?\b(Rating|Action|Recommendation|FINAL TRANSACTION PROPOSAL)(?:\*\*)?"
-        r"\s*:\s*(?:\*\*)?(Buy|Hold|Sell|Overweight|Underweight)\b", text, re.I,
-    )}
+def _explicit_actions(text: str) -> set[str]:
+    return {action.lower() for action in primary_decisions(text)}
 
 
 def find_entry_evidence_issues(text: str, state: dict) -> list[str]:
@@ -220,10 +218,37 @@ def decision_contract_issues(text: str, state: dict, agent_name: str) -> list[st
         return []
     normalized = re.sub(r'[*`]', '', text)
     issues = []
+    if len(_explicit_actions(text)) > 1:
+        issues.append('CONFLICTING_ACTIONS: Multiple final actions are present; provide one unambiguous decision.')
     if not re.search(r'LSTM Thesis Assessment\s*:\s*(?:SUPPORTED|REJECTED|INSUFFICIENT_EVIDENCE)\s*(?:\n|$)', normalized, re.I):
         issues.append('MISSING_THESIS_ASSESSMENT: Include LSTM Thesis Assessment with one valid enum value; do not infer it from the action.')
     if not re.search(r'Candidate Rank\s*:', normalized, re.I):
         issues.append('MISSING_CANDIDATE_RANK: Include the supplied numeric Candidate Rank.')
+    trader_actions = _explicit_actions(state.get('trader_investment_plan', ''))
+    if agent_name == 'Portfolio Manager' and trader_actions == {'buy'} and _explicit_actions(text) & {'hold', 'sell'}:
+        reason = re.search(r'Trader Disagreement Reason\s*:\s*([^\n]+)', normalized, re.I)
+        if not reason or reason[1].strip().lower() in {'none', 'n/a', 'null'}:
+            issues.append('MISSING_TRADER_DISAGREEMENT: Explain the specific fact or different weighting that outweighs the Trader BUY case. New data is not required; do not change action to agree.')
+    return issues
+
+
+def find_target_path_issues(text: str, state: dict) -> list[str]:
+    context = state.get('lstm_signal_context')
+    if not context:
+        return []
+    target = fixed_trade_facts(context)['target_price']
+    issues = []
+    for clause in _clauses(text):
+        if re.search(r'\b(?:not|need not|does not|cannot|hypothetical)\b', clause, re.I):
+            continue
+        if re.search(r'(?:target|entry).{0,70}(?:requires?|must|needs?)', clause, re.I):
+            level = re.search(r'(?:resistance|supply|confirmation).{0,35}?(?:Rs\.?|INR|\u20b9|\$)\s*([\d,]+(?:\.\d+)?)', clause, re.I)
+            if level and float(level[1].replace(',', '')) > target + 0.01:
+                issues.append(f'RESISTANCE_BEYOND_TARGET: Fixed target is {target:.4f}; crossing {level[1]} is not necessary to book it. Separate contextual resistance from required target-path crossings: ' + clause)
+        if re.search(r'negative breakout.{0,55}(?:confirms?|proves?|means|establishes?).{0,30}(?:breakdown|support break)', clause, re.I):
+            issues.append('BREAKOUT_SEMANTICS: Negative breakout strength means below the prior high, not a support break by itself: ' + clause)
+        if re.search(r'(?:entry|buy).{0,35}(?:requires?|needs?).{0,25}(?:verified|proven|measured).{0,20}\d+(?:\.\d+)?%.{0,25}(?:probability|hit rate)', clause, re.I):
+            issues.append('FORECAST_PROOF_REQUIREMENT: Binary payoff arithmetic is not a mandatory measured forecast. Assess dated target/stop/horizon evidence without inventing a win rate: ' + clause)
     return issues
 
 
@@ -235,6 +260,7 @@ def decision_grounding_issues(text: str, state: dict) -> list[str]:
         + find_current_evidence_issues(text, state)
         + find_regime_evidence_issues(text, state)
         + find_entry_evidence_issues(text, state)
+        + find_target_path_issues(text, state)
     ))
 
 
@@ -278,8 +304,8 @@ def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render,
     repaired = invoke_structured_or_freetext(
         structured_llm, llm, repair_prompt, render, agent_name + " grounding repair",
     )
-    original_actions = set(_explicit_actions(draft).values())
-    action_changed = preserve_action and bool(original_actions) and original_actions != set(_explicit_actions(repaired).values())
+    original_actions = _explicit_actions(draft)
+    action_changed = preserve_action and bool(original_actions) and original_actions != _explicit_actions(repaired)
     if action_changed:
         repaired = draft
     remaining = decision_grounding_issues(repaired, state) + decision_contract_issues(repaired, state, agent_name)

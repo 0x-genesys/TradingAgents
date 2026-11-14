@@ -295,6 +295,13 @@ def render_technical_snapshot(context: dict[str, Any]) -> str:
         + render_fixed_trade_facts(context) + "\n"
         + "\n".join(f"- {key}: {_number(value, 6)}" for key, value in snapshot["values"].items())
         + "\nReturns and ATR percentage are fractions; price/MA fields are ratios. "
+        "breakout_strength_20d = (close - prior_high20) / prior_high20; a negative value "
+        "means below the prior 20-session high, not a support break or failed breakout. "
+        "close_strength = (close - open) / (high - low), signed candle body, not close "
+        "location within the range. range_position_20d = (close - prior_low20) / "
+        "(prior_high20 - prior_low20); it is a price location, not a percentile or "
+        "a reversal probability. bollinger_position is (close - lower band) / band width, "
+        "not a probability; values can extend outside [0,1]. "
         "Report material conflicts with newer tool data with the metric, both values, "
         "dates and source. Do not silently replace these facts."
     )
@@ -359,6 +366,7 @@ def render_lstm_compact_context(context: dict[str, Any]) -> str:
         "- Treat the LSTM as a quantitative prior, not as a prescribed action. Decide BUY/HOLD/SELL independently using verified current evidence.",
         "- Short-term weakness may be part of this pullback setup. Test whether established momentum has structurally failed before treating weak recent returns, EMA10, RSI, or MACD as decisive bearish evidence.",
         f"- Payoff arithmetic for target/stop-only exits: needs more than {levels['break_even_pct_before_costs']:.2f}% target hits before costs for positive expectancy. Costs increase the required rate; horizon exits have their own returns. A closer target does not by itself establish an edge.",
+        "- This binary break-even calculation is not a required measured forecast or a universal break-even rule for seven-session trades with horizon-close exits. Do not reject solely because a calibrated win probability is unavailable, and do not invent one.",
     ]
     return "\n".join(lines)
 

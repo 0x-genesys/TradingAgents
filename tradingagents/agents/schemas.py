@@ -224,11 +224,11 @@ class TraderProposal(EntryEvidence):
     )
     supporting_evidence: list[str] = Field(
         default_factory=list,
-        description="Verified current evidence supporting the LSTM thesis.",
+        description="Verified evidence FOR the upward LSTM thesis, even when action is SELL. Not evidence supporting your chosen rating.",
     )
     contradicting_evidence: list[str] = Field(
         default_factory=list,
-        description="Verified current evidence contradicting the LSTM thesis.",
+        description="Verified evidence AGAINST the upward LSTM thesis, regardless of your chosen action.",
     )
     model_disagreement_reason: Optional[str] = Field(
         default=None,
@@ -288,6 +288,14 @@ class PortfolioDecision(EntryEvidence):
     the rating-scale guidance.
     """
 
+    trader_disagreement_reason: Optional[str] = Field(
+        default=None,
+        description=(
+            "Required for LSTM candidates when Trader proposes BUY and final rating is HOLD/SELL. "
+            "Name the precise dated fact or different weighting that outweighs the Trader case. "
+            "Do not invent new evidence or change rating to agree; omit when no such disagreement."
+        ),
+    )
     regime_fit_assessment: Optional[RegimeFitAssessment] = Field(
         default=None,
         description=(
@@ -351,11 +359,11 @@ class PortfolioDecision(EntryEvidence):
     )
     supporting_evidence: list[str] = Field(
         default_factory=list,
-        description="Verified current evidence supporting the LSTM thesis.",
+        description="Verified evidence FOR the upward LSTM thesis, even when rating is SELL. Not evidence supporting your chosen rating.",
     )
     contradicting_evidence: list[str] = Field(
         default_factory=list,
-        description="Verified current evidence contradicting the LSTM thesis.",
+        description="Verified evidence AGAINST the upward LSTM thesis, regardless of your chosen rating.",
     )
     model_disagreement_reason: Optional[str] = Field(
         default=None,
@@ -384,6 +392,8 @@ def render_pm_decision(decision: PortfolioDecision) -> str:
         parts.extend(["", f"**Price Target**: {decision.price_target}"])
     if decision.time_horizon:
         parts.extend(["", f"**Time Horizon**: {decision.time_horizon}"])
+    if decision.trader_disagreement_reason is not None:
+        parts.extend(["", f"**Trader Disagreement Reason**: {decision.trader_disagreement_reason}"])
     if decision.lstm_thesis_assessment is not None:
         parts.extend([
             "",
