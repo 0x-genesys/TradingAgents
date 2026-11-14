@@ -55,6 +55,12 @@ from tradingagents.agents.utils.grounding import find_current_evidence_issues
 from tradingagents.agents.utils.lstm_context import fixed_trade_facts
 
 
+def _valid_thesis_fields(action='Buy'):
+    assessment = {'Buy': 'SUPPORTED', 'Hold': 'INSUFFICIENT_EVIDENCE', 'Sell': 'REJECTED'}[action]
+    return (f'\n**LSTM Thesis Assessment**: {assessment}\n**Candidate Rank**: 2\n'
+            '**Model Disagreement Reason**: Current support risk outweighs the model prior.\n')
+
+
 def _context() -> dict:
     dates = [f"2026-08-{day:02d}" for day in range(5, 20)]
     return {
@@ -373,7 +379,7 @@ def test_full_analyst_prompts_exclude_model_framing_and_preserve_tool_history(fa
 def test_decision_nodes_repair_evidence_once(factory, field, tag, bad):
     state = _decision_state()
     capture = CapturePrompts()
-    good = "**Rating**: Buy\n\n**Action**: Buy\n\nFive-session return is -2%. A reversal remains a hypothesis."
+    good = "**Rating**: Buy\n\n**Action**: Buy\n\nFive-session return is -2%. A reversal remains a hypothesis." + _valid_thesis_fields()
     result = factory(ToolModel(responses=[bad, good], callbacks=[capture]))(state)
     assert len(capture.prompts) == 2
     assert result[field] == good
@@ -397,7 +403,7 @@ def test_unresolved_issue_visible_without_rewriting_action(action):
 @pytest.mark.parametrize("action", ["Buy", "Hold", "Sell"])
 def test_valid_rebound_or_rejection_is_preserved(action):
     state = _decision_state()
-    valid = f"**Rating**: {action}\n\nThe LSTM does not prove an intact trend. Five-session return is -2%. The model supports a possible rebound, but confirmation remains pending."
+    valid = f"**Rating**: {action}\n\nThe LSTM does not prove an intact trend. Five-session return is -2%. The model supports a possible rebound, but confirmation remains pending." + _valid_thesis_fields(action)
     capture = CapturePrompts()
     result = portfolio_manager.create_portfolio_manager(ToolModel(responses=[valid], callbacks=[capture]))(state)
     assert len(capture.prompts) == 1
@@ -415,7 +421,7 @@ def test_saved_cases_flag_reasoning_not_trade_outcomes(case):
     else:
         assert any(case["issue"] in i for i in find_current_evidence_issues(case["claim"], state))
     # A factual correction can retain BUY even for a weak snapshot. No SMA gate.
-    corrected = f"**Rating**: Buy\n\nFive-session return is {case['return_5d'] * 100:.2f}%. MACD histogram is {case['macd_histogram']:.3f}. The rebound is a hypothesis, with future confirmation required."
+    corrected = f"**Rating**: Buy\n\nFive-session return is {case['return_5d'] * 100:.2f}%. MACD histogram is {case['macd_histogram']:.3f}. The rebound is a hypothesis, with future confirmation required." + _valid_thesis_fields()
     result = portfolio_manager.create_portfolio_manager(ToolModel(responses=[case["claim"], corrected]))(state)
     assert result["final_trade_decision"] == corrected
     assert "REPAIRED_FINAL_GROUNDING" in result["data_quality_tags"]
@@ -434,7 +440,7 @@ def test_payoff_checks_only_claimed_win_rates(text, bad):
     assert bool(find_trade_arithmetic_issues(text, state)) == bad
     if not bad:
         capture = CapturePrompts()
-        decision = "**Rating**: Buy\n\n" + text
+        decision = "**Rating**: Buy\n\n" + text + _valid_thesis_fields()
         result = portfolio_manager.create_portfolio_manager(ToolModel(responses=[decision], callbacks=[capture]))(state)
         assert len(capture.prompts) == 1
         assert result["final_trade_decision"] == decision
@@ -445,7 +451,7 @@ def test_volume_denials_do_not_trigger_repairs(negation):
     state = _decision_state()
     text = f"Elevated volume on the decline {negation} prove absorption or reversal."
     capture = CapturePrompts()
-    draft = "**Rating**: Hold\n\n" + text
+    draft = "**Rating**: Hold\n\n" + text + _valid_thesis_fields('Hold')
     result = portfolio_manager.create_portfolio_manager(
         ToolModel(responses=[draft], callbacks=[capture]),
     )(state)
@@ -473,7 +479,7 @@ def test_atr_distances_bind_to_the_correct_level(text, invalid):
     assert any("ATR_DISTANCE_CONFLICT" in i for i in issues) is invalid
     if not invalid:
         capture = CapturePrompts()
-        draft = "**Rating**: Buy\n\n" + text
+        draft = "**Rating**: Buy\n\n" + text + _valid_thesis_fields()
         result = portfolio_manager.create_portfolio_manager(ToolModel(responses=[draft], callbacks=[capture]))(state)
         assert len(capture.prompts) == 1
         assert result["final_trade_decision"] == draft
@@ -588,7 +594,7 @@ def test_structured_pm_gets_bounded_repair_and_retains_action():
     llm = Mock()
     llm.with_structured_output.return_value.invoke.side_effect = [
         PortfolioDecision(rating=PortfolioRating.BUY, executive_summary="Review", investment_thesis="The LSTM proves institutional absorption."),
-        PortfolioDecision(rating=PortfolioRating.BUY, executive_summary="Review", investment_thesis="Institutional flow is unknown; a reversal remains a hypothesis."),
+        PortfolioDecision(rating=PortfolioRating.BUY, executive_summary="Review", investment_thesis="Institutional flow is unknown; a reversal remains a hypothesis.", candidate_rank=2, lstm_thesis_assessment='SUPPORTED'),
     ]
     result = portfolio_manager.create_portfolio_manager(llm)(_decision_state())
     assert llm.with_structured_output.return_value.invoke.call_count == 2

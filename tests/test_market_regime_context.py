@@ -358,7 +358,7 @@ def test_portfolio_freetext_completes_missing_regime_fit_without_changing_action
     state.update(market_outlook_context=outlook())
     capture = CapturePrompts()
     llm = ToolModel(responses=[
-        "**Rating**: Buy\n**Investment Thesis**: The ticker setup remains actionable despite mixed market evidence.",
+        "**Rating**: Buy\n**LSTM Thesis Assessment**: SUPPORTED\n**Candidate Rank**: 2\n**Investment Thesis**: The ticker setup remains actionable despite mixed market evidence.",
         "**Rating**: Sell\n**Regime Fit Assessment**: MIXED\n"
         "**Regime Fit Reason**: Mixed market evidence does not negate the ticker setup.",
     ], callbacks=[capture])
@@ -388,7 +388,7 @@ def test_portfolio_complete_regime_fit_needs_no_follow_up_call():
     state.update(market_outlook_context=outlook())
     capture = CapturePrompts()
     result = portfolio_manager.create_portfolio_manager(ToolModel(responses=[
-        "**Rating**: Hold\n**Regime Fit Assessment**: MIXED\n"
+        "**Rating**: Hold\n**LSTM Thesis Assessment**: INSUFFICIENT_EVIDENCE\n**Candidate Rank**: 2\n**Regime Fit Assessment**: MIXED\n"
         "**Regime Fit Reason**: Mixed breadth leaves the ticker case uncertain.",
     ], callbacks=[capture]))(state)
     assert "**Regime Fit Assessment**: MIXED" in result["final_trade_decision"]

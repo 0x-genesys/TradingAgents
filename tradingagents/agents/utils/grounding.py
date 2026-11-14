@@ -65,8 +65,9 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
             if re.search(model + r".{0,180}\bexceeds?\b.{0,100}(?:hit rate|win rate|probability)", clause, re.I):
                 issues.append("RANK_IS_NOT_HIT_PROBABILITY: " + clause)
             probability = re.search(
-                r"(?:probability|win rate|hit rate|hit-rate).{0,25}"
-                r"(?:is|of|near|at|above|below|exceeds?|hovers|baseline)\s*.{0,12}\d+(?:\.\d+)?\s*%",
+                r"(?:probability|win rate|hit rate|hit-rate)\s*"
+                r"(?:(?:is|of|near|at|above|below|exceeds?|hovers near|baseline)\s*)?"
+                r"(?:approximately\s*|about\s*|~)?\d+(?:\.\d+)?\s*%",
                 clause, re.I,
             )
             if (probability and not re.search(r"requir|break.?even|threshold|hypothetical|subjective|uncalibrated estimate", clause, re.I)):
@@ -93,7 +94,8 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
                     issues.append(f"SIGN_CONFLICT: {key}={expected} as of {facts_date}: {clause}")
 
         if (re.search(r"(?:volume|participation).{0,100}(?:confirms?|proves?|indicat(?:es|ing)).{0,80}(?:absorption|seller exhaustion|institutional)", clause, re.I)
-                and not re.search(negation, clause, re.I)):
+                and not re.search(negation, clause, re.I)
+                and not re.search(r"rather than (?:proven |verified )?(?:absorption|seller exhaustion|institutional)", clause, re.I)):
             issues.append("UNVERIFIED_ORDER_FLOW: volume alone does not establish absorption or participant identity: " + clause)
         for name in ("target", "stop"):
             price = re.search(rf"\b{name}(?: loss)?(?: price)?\s*(?:is|at|of|:|=)?\s*[\u20b9$]\s*([\d,]+(?:\.\d+)?)", clause, re.I)
@@ -178,13 +180,50 @@ def find_entry_evidence_issues(text: str, state: dict) -> list[str]:
         issues.append('EMPTY_EVIDENCE_FIELDS: The narrative discusses technical evidence but both evidence lists are empty. Reconcile the lists with supplied facts, or explain why these observations are unverified; do not invent evidence.')
     expected_rank = ((state.get('lstm_signal_context') or {}).get('signal') or {}).get('rank')
     rank = re.search(r'Candidate Rank\s*:\s*([^\n]+)', normalized, re.I)
-    if expected_rank is not None and rank and rank[1].strip().lstrip('#') != str(expected_rank):
-        issues.append(f'CANDIDATE_RANK: Use supplied candidate rank {expected_rank}, not {rank[1].strip()}.')
+    if expected_rank is not None and rank:
+        parsed = re.fullmatch(r'#?(\d+)(?:\s*(?:of|/)\s*(\d+)(?:\s+scored)?(?:\s+tickers)?)?', rank[1].strip(), re.I)
+        if not parsed or int(parsed[1]) != expected_rank:
+            issues.append(f'CANDIDATE_RANK: Use supplied candidate rank {expected_rank}, not {rank[1].strip()}.')
+        count = ((state.get('lstm_signal_context') or {}).get('universe') or {}).get('scored_count')
+        if parsed and parsed[2] and count is not None and int(parsed[2]) != count:
+            issues.append(f'CANDIDATE_UNIVERSE: Use supplied scored count {count}, not {parsed[2]}.')
     assessment = re.search(r'LSTM Thesis Assessment\s*:\s*(SUPPORTED|REJECTED|INSUFFICIENT_EVIDENCE)', normalized, re.I)
     disagreement = re.search(r'Model Disagreement Reason\s*:\s*([^\n]+)', normalized, re.I)
     if assessment and assessment[1].upper() == 'REJECTED' and (
             not disagreement or disagreement[1].strip().lower() in {'none', 'n/a', 'null'}):
         issues.append('MISSING_DISAGREEMENT: A rejected thesis requires the specific evidence supporting disagreement; do not invent a reason or change action automatically.')
+    return issues + find_microstructure_claims(text, state)
+
+
+def find_microstructure_claims(text: str, state: dict) -> list[str]:
+    """Detect explicit flow/depth assertions, not hypothetical scenario discussion."""
+    issues = []
+    for clause in _clauses(text):
+        concept = r'thin bid(?:s| defense)?|trapped liquidity|(?:unverified )?liquidity|order.book depth|institutional (?:selling|distribution|flows?)|adverse microstructure|microstructural friction'
+        if not re.search(concept, clause, re.I):
+            continue
+        promoted_to_fact = re.search(r'(?:unverified liquidity|thin bid defense).{0,60}\b(?:increases?|creates?|causes?)\b', clause, re.I)
+        if promoted_to_fact:
+            issues.append('MICROSTRUCTURE_INFERENCE: An unverified liquidity hypothesis cannot establish execution risk: ' + clause)
+            continue
+        if re.search(r'hypothes|unknown|unverified|unavailable|rather than|cannot|does not|may|might|could', clause, re.I):
+            continue
+        assertion = re.search(r'\b(?:indicates?|indicating|creates?|creating|confirms?|proves?|verified|observed|demonstrates?)\b', clause, re.I)
+        if assertion:
+            issues.append('MICROSTRUCTURE_INFERENCE: Supply direct dated flow/depth evidence, not daily OHLC or volume, or label this as an unverified hypothesis and do not use it as established entry risk: ' + clause)
+    return issues
+
+
+def decision_contract_issues(text: str, state: dict, agent_name: str) -> list[str]:
+    """Require LSTM decision fields on both rendered structured and free-text paths."""
+    if not state.get('lstm_signal_context') or agent_name not in {'Trader', 'Portfolio Manager'}:
+        return []
+    normalized = re.sub(r'[*`]', '', text)
+    issues = []
+    if not re.search(r'LSTM Thesis Assessment\s*:\s*(?:SUPPORTED|REJECTED|INSUFFICIENT_EVIDENCE)\s*(?:\n|$)', normalized, re.I):
+        issues.append('MISSING_THESIS_ASSESSMENT: Include LSTM Thesis Assessment with one valid enum value; do not infer it from the action.')
+    if not re.search(r'Candidate Rank\s*:', normalized, re.I):
+        issues.append('MISSING_CANDIDATE_RANK: Include the supplied numeric Candidate Rank.')
     return issues
 
 
@@ -199,11 +238,22 @@ def decision_grounding_issues(text: str, state: dict) -> list[str]:
     ))
 
 
+def flag_incomplete_decision(text: str, state: dict, agent_name: str):
+    """Validate after sanitization too, without making another model call."""
+    issues = decision_contract_issues(text.split('**Unresolved evidence issues**')[0], state, agent_name)
+    if not issues:
+        return text, []
+    prefix = 'FINAL' if agent_name == 'Portfolio Manager' else 'TRADER'
+    if '**Incomplete decision fields**' not in text:
+        text += '\n\n**Incomplete decision fields** (degraded; action unchanged):\n- ' + '\n- '.join(issues)
+    return text, [f'INVALID_{prefix}_GROUNDING']
+
+
 def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render, agent_name):
     """Request at most one complete correction; retain the model's final action."""
     if not state.get("lstm_signal_context") and not state.get("market_regime_validation") and agent_name != "Portfolio Manager":
         return draft, []
-    issues = decision_grounding_issues(draft, state)
+    issues = decision_grounding_issues(draft, state) + decision_contract_issues(draft, state, agent_name)
     if not issues:
         return draft, []
     instruction = (
@@ -212,14 +262,14 @@ def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render,
         "Model rank and sensitivity are not measured win rates or proof of institutional "
         "activity, an intact trend, or an observed reversal. Separate observations from "
         "hypotheses and future confirmation. Mark unsupported probability estimates as "
-        "subjective judgments. Preserve the action if corrected evidence supports it; "
-        "the final BUY/HOLD/SELL decision remains yours.\nIssues:\n- "
+        "subjective judgments. This is a factual correction, not a new trading decision.\nIssues:\n- "
         + "\n- ".join(issues) + "\n\nPrevious draft:\n" + draft
     )
-    if state.get("market_regime_validation"):
+    preserve_action = bool(state.get('lstm_signal_context') or state.get('market_regime_validation'))
+    if preserve_action:
         instruction += (
             "\nFor this bounded factual repair, preserve the original action/rating exactly. "
-            "Correct regime facts and uncertainty only; do not make a new trading decision."
+            "Correct facts, decision fields and uncertainty only; do not make a new trading decision."
         )
     repair_prompt = (
         prompt + [{"role": "user", "content": instruction}]
@@ -228,12 +278,11 @@ def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render,
     repaired = invoke_structured_or_freetext(
         structured_llm, llm, repair_prompt, render, agent_name + " grounding repair",
     )
-    action_changed = bool(state.get("market_regime_validation")) and (
-        _explicit_actions(draft) != _explicit_actions(repaired)
-    )
+    original_actions = set(_explicit_actions(draft).values())
+    action_changed = preserve_action and bool(original_actions) and original_actions != set(_explicit_actions(repaired).values())
     if action_changed:
         repaired = draft
-    remaining = decision_grounding_issues(repaired, state)
+    remaining = decision_grounding_issues(repaired, state) + decision_contract_issues(repaired, state, agent_name)
     if action_changed:
         remaining.append("ACTION_CHANGE_REJECTED: factual repair changed the original decision; original draft retained")
     prefix = "FINAL" if agent_name == "Portfolio Manager" else agent_name.upper().replace(" ", "_")

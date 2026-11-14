@@ -7,7 +7,7 @@ import functools
 from langchain_core.messages import AIMessage
 
 from tradingagents.agents.schemas import TraderProposal, render_trader_proposal
-from tradingagents.agents.utils.grounding import repair_decision_grounding
+from tradingagents.agents.utils.grounding import repair_decision_grounding, flag_incomplete_decision
 from tradingagents.agents.utils.entry_decision import ENTRY_RATING_SCALE
 from tradingagents.agents.utils.agent_utils import (
     apply_trader_policy,
@@ -89,10 +89,12 @@ def create_trader(llm):
             trader_plan, state
         )
         trader_plan, policy_tags = apply_trader_policy(trader_plan, state)
+        trader_plan, contract_tags = flag_incomplete_decision(trader_plan, state, "Trader")
         tags = list(state.get("data_quality_tags") or [])
         tags.extend(output_tags)
         tags.extend(grounding_tags)
         tags.extend(policy_tags)
+        tags.extend(contract_tags)
 
         return {
             "messages": [AIMessage(content=trader_plan)],

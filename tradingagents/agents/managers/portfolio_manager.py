@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 
 from tradingagents.agents.schemas import PortfolioDecision, render_pm_decision
-from tradingagents.agents.utils.grounding import decision_grounding_issues, repair_decision_grounding
+from tradingagents.agents.utils.grounding import decision_grounding_issues, repair_decision_grounding, flag_incomplete_decision
 from tradingagents.agents.utils.entry_decision import ENTRY_RATING_SCALE
 from tradingagents.agents.utils.agent_utils import (
     apply_portfolio_manager_policy,
@@ -167,6 +167,8 @@ Ground every conclusion in specific evidence from the analysts.{outlook_policy}{
 
         final_trade_decision, regime_tags = _complete_regime_fit(final_trade_decision, state, llm)
         tags.extend(regime_tags)
+        final_trade_decision, contract_tags = flag_incomplete_decision(final_trade_decision, state, "Portfolio Manager")
+        tags.extend(contract_tags)
 
         new_risk_debate_state = {
             "judge_decision": final_trade_decision,

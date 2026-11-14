@@ -47,6 +47,12 @@ Copy Candidate Rank from the supplied signal. Supporting and Contradicting
 Evidence must agree with the narrative: do not write None verified while citing
 verified facts there. A REJECTED thesis requires a specific Model Disagreement
 Reason. These requirements improve the explanation, not prescribe the action.
+Thin bids, trapped liquidity, ask walls and verified adverse microstructure need
+direct dated order-book or flow evidence, not daily volume. A hypothesis is not
+an observed entry risk: do not relabel it as fact later in the decision.
+For both structured and free-text Trader/Portfolio Manager outputs, always include
+LSTM Thesis Assessment and Candidate Rank. Never omit them or use N/A when LSTM
+context is supplied. Explicitly separate unavailable facts from forecast uncertainty.
 
 In decision outputs, LSTM Thesis Assessment describes this entry objective:
 - SUPPORTED: evidence favors the target-before-stop entry; choose BUY.
