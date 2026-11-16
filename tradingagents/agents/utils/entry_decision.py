@@ -33,6 +33,13 @@ the horizon. Weak indicators can matter, but explain their specific impact on
 this path rather than treating expected pullback symptoms as automatic rejection.
 The binary target/stop break-even rate is payoff arithmetic, not a measured
 forecast or a requirement to invent or verify a numerical win probability.
+The closer target is not a directional edge: the target/stop distance ratio is
+fixed across candidates, including when expressed in ATR. Explain ticker-specific
+dated evidence favoring the upward path, not distance alone. Do not require full
+trend reversal or a positive news catalyst. Score, rank and feature sensitivity
+do not establish historical analogue success or calibrated target-hit rates.
+Do not claim historical success without supplied outcome/calibration evidence;
+describe the model as an uncalibrated prior and forecasts as judgments instead.
 For each resistance or proposed confirmation level, compare its actual price with
 entry and the fixed target. A level above the target need not be crossed to book
 the target. Explain any indirect risk separately; do not call it a mandatory

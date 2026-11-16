@@ -225,6 +225,10 @@ def decision_contract_issues(text: str, state: dict, agent_name: str) -> list[st
     if not re.search(r'Candidate Rank\s*:', normalized, re.I):
         issues.append('MISSING_CANDIDATE_RANK: Include the supplied numeric Candidate Rank.')
     trader_actions = _explicit_actions(state.get('trader_investment_plan', ''))
+    if agent_name == 'Portfolio Manager' and state.get('risk_debate_state', {}).get('history', '').strip():
+        reconciliation = re.search(r'Risk Reconciliation\s*:\s*([^\n]+)', normalized, re.I)
+        if not reconciliation or reconciliation[1].strip().lower() in {'none', 'n/a', 'null'}:
+            issues.append('MISSING_RISK_RECONCILIATION: Address the strongest material opposing dated evidence for the final action, including BUY. Explain its weighting without inventing facts or changing action to agree.')
     if agent_name == 'Portfolio Manager' and trader_actions == {'buy'} and _explicit_actions(text) & {'hold', 'sell'}:
         reason = re.search(r'Trader Disagreement Reason\s*:\s*([^\n]+)', normalized, re.I)
         if not reason or reason[1].strip().lower() in {'none', 'n/a', 'null'}:
@@ -241,6 +245,17 @@ def find_target_path_issues(text: str, state: dict) -> list[str]:
     for clause in _clauses(text):
         if re.search(r'\b(?:not|need not|does not|cannot|hypothetical)\b', clause, re.I):
             continue
+        if re.match(r'(?:if|suppose|assuming|hypothetically)\b', clause, re.I):
+            continue
+        if (re.search(r'(?:closer target|target distance|payoff (?:geometry|arithmetic|asymmetry)|spatial asymmetry)', clause, re.I)
+                and re.search(r'(?:mathematically favors|ensures?|guarantees?|proves?|inherently favors)', clause, re.I)
+                and re.search(r'(?:upside|probab|edge|target.first|target capture)', clause, re.I)):
+            issues.append('DISTANCE_NOT_EDGE: A nearer target alone does not establish directional edge or positive expectancy. Explain dated ticker-specific evidence, preserving valid distance arithmetic: ' + clause)
+        if (re.search(r'\b(?:lstm|model|score|rank)\b', clause, re.I)
+                and re.search(r'\bhistoric(?:al|ally)\b', clause, re.I)
+                and re.search(r'(?:validates?|identifies|confirms?|proves?|guarantees?)', clause, re.I)
+                and re.search(r'(?:success|target.hit|target hits|target.before.stop|win rate)', clause, re.I)):
+            issues.append('UNSUPPORTED_HISTORICAL_EDGE: Score/rank is not measured historical success. Cite supplied outcome/calibration evidence, if available, or remove the empirical claim; retain an explicitly uncalibrated prior: ' + clause)
         if re.search(r'(?:target|entry).{0,70}(?:requires?|must|needs?)', clause, re.I):
             level = re.search(r'(?:resistance|supply|confirmation).{0,35}?(?:Rs\.?|INR|\u20b9|\$)\s*([\d,]+(?:\.\d+)?)', clause, re.I)
             if level and float(level[1].replace(',', '')) > target + 0.01:

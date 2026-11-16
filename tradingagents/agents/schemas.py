@@ -288,6 +288,16 @@ class PortfolioDecision(EntryEvidence):
     the rating-scale guidance.
     """
 
+    risk_reconciliation: Optional[str] = Field(
+        default=None,
+        description=(
+            "Required for LSTM decisions with a risk debate, for BUY, HOLD and SELL alike. "
+            "Identify the strongest material opposing dated evidence and explain why it is "
+            "outweighed or decisive. Expected pullback, SMA200 membership and target distance "
+            "alone are insufficient. Distinguish observed facts from hypotheses. If no "
+            "material opposition exists, explain why; never invent it or change action to agree."
+        ),
+    )
     trader_disagreement_reason: Optional[str] = Field(
         default=None,
         description=(
@@ -394,6 +404,8 @@ def render_pm_decision(decision: PortfolioDecision) -> str:
         parts.extend(["", f"**Time Horizon**: {decision.time_horizon}"])
     if decision.trader_disagreement_reason is not None:
         parts.extend(["", f"**Trader Disagreement Reason**: {decision.trader_disagreement_reason}"])
+    if decision.risk_reconciliation is not None:
+        parts.extend(["", f"**Risk Reconciliation**: {decision.risk_reconciliation}"])
     if decision.lstm_thesis_assessment is not None:
         parts.extend([
             "",

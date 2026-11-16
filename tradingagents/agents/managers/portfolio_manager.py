@@ -144,6 +144,12 @@ Ground every conclusion in specific evidence from the analysts.{outlook_policy}{
             )
         if state.get("lstm_signal_context"):
             prompt += (
+                "\nWhen a risk debate is supplied, include **Risk Reconciliation** for "
+                "BUY, HOLD and SELL alike. Identify its strongest material opposing dated "
+                "evidence and explain why it is outweighed or decisive. Expected pullback, "
+                "SMA200 membership or a nearer target alone is insufficient. Separate "
+                "observations from hypotheses. If no material opposition exists, explain "
+                "why without inventing evidence. No debator has an automatic veto. "
                 "\nIf the Trader proposes BUY and you choose HOLD or SELL, include "
                 "**Trader Disagreement Reason**: the precise dated fact or different "
                 "weighting that outweighs the Trader's strongest supporting case. "
