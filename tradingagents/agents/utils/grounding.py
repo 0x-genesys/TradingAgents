@@ -212,6 +212,23 @@ def find_microstructure_claims(text: str, state: dict) -> list[str]:
     return issues
 
 
+def _veto_basis_issue(reason: str, state: dict) -> str | None:
+    """Only challenge an asserted veto premise, not an uncertain forecast."""
+    for clause in _clauses(reason):
+        unsupported = find_microstructure_claims(clause, state) or find_unsupported_optional_source_claims(clause, state)
+        if not unsupported:
+            if re.search(r"\b(?:unknown|unverified|hypothetical|could|might|may|not)\b", clause, re.I):
+                continue
+            volume_as_depth = re.search(r"liquidity vacuum|thin bids?", clause, re.I) and re.search(r"\bvolume\b", clause, re.I)
+            requires_flow = re.search(r"\brequires? (?:confirmed|verified) (?:bid absorption|order.flow confirmation)", clause, re.I)
+            if not (volume_as_depth or requires_flow):
+                continue
+        return ("UNSUPPORTED_VETO_BASIS: Remove the unsupported premise from the Trader "
+                "Disagreement Reason. Explain which remaining dated observation outweighs "
+                "the BUY case, or acknowledge forecast uncertainty. Do not change action: " + clause)
+    return None
+
+
 def decision_contract_issues(text: str, state: dict, agent_name: str) -> list[str]:
     """Require LSTM decision fields on both rendered structured and free-text paths."""
     if not state.get('lstm_signal_context') or agent_name not in {'Trader', 'Portfolio Manager'}:
@@ -230,9 +247,12 @@ def decision_contract_issues(text: str, state: dict, agent_name: str) -> list[st
         if not reconciliation or reconciliation[1].strip().lower() in {'none', 'n/a', 'null'}:
             issues.append('MISSING_RISK_RECONCILIATION: Address the strongest material opposing dated evidence for the final action, including BUY. Explain its weighting without inventing facts or changing action to agree.')
     if agent_name == 'Portfolio Manager' and trader_actions == {'buy'} and _explicit_actions(text) & {'hold', 'sell'}:
-        reason = re.search(r'Trader Disagreement Reason\s*:\s*([^\n]+)', normalized, re.I)
-        if not reason or reason[1].strip().lower() in {'none', 'n/a', 'null'}:
+        section = re.search(r'^\s*Trader Disagreement Reason[^\S\n]*:(.*?)(?=\n[ \t]*(?:\n|[A-Za-z][^:\n]{1,50}:)|\Z)', normalized, re.I | re.M | re.S)
+        reason = section[1].strip() if section else ''
+        if reason.lower() in {'', 'none', 'n/a', 'null'}:
             issues.append('MISSING_TRADER_DISAGREEMENT: Explain the specific fact or different weighting that outweighs the Trader BUY case. New data is not required; do not change action to agree.')
+        elif issue := _veto_basis_issue(reason, state):
+            issues.append(issue)
     return issues
 
 

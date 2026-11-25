@@ -303,6 +303,8 @@ class PortfolioDecision(EntryEvidence):
         description=(
             "Required for LSTM candidates when Trader proposes BUY and final rating is HOLD/SELL. "
             "Name the precise dated fact or different weighting that outweighs the Trader case. "
+            "Exclude unsupported claims: explain what still justifies the veto or "
+            "acknowledge that the remaining basis is forecast uncertainty. "
             "Do not invent new evidence or change rating to agree; omit when no such disagreement."
         ),
     )
