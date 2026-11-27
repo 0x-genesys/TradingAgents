@@ -311,12 +311,19 @@ def flag_incomplete_decision(text: str, state: dict, agent_name: str):
 
 
 def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render, agent_name):
-    """Request at most one complete correction; retain the model's final action."""
+    """Request at most one complete correction with bounded action handling."""
     if not state.get("lstm_signal_context") and not state.get("market_regime_validation") and agent_name != "Portfolio Manager":
         return draft, []
     issues = decision_grounding_issues(draft, state) + decision_contract_issues(draft, state, agent_name)
     if not issues:
         return draft, []
+    unsupported_veto = [issue for issue in issues if issue.startswith("UNSUPPORTED_VETO_BASIS")]
+    invalid_pm_veto = (
+        agent_name == "Portfolio Manager"
+        and unsupported_veto
+        and _explicit_actions(state.get("trader_investment_plan", "")) == {"buy"}
+        and bool(_explicit_actions(draft) & {"hold", "sell"})
+    )
     instruction = (
         "Your draft has evidence-validation issues. Rewrite the complete decision once. "
         "Use supplied numerical facts or explicitly reconcile a conflict with a dated source. "
@@ -326,16 +333,44 @@ def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render,
         "subjective judgments. This is a factual correction, not a new trading decision.\nIssues:\n- "
         + "\n- ".join(issues) + "\n\nPrevious draft:\n" + draft
     )
-    preserve_action = bool(state.get('lstm_signal_context') or state.get('market_regime_validation'))
+    if invalid_pm_veto:
+        instruction += (
+            "\nThe Portfolio Manager's only explicit override basis is unsupported, so it "
+            "cannot override the upstream Trader BUY. Rewrite the complete Portfolio "
+            "Manager decision with a BUY rating, remove the unsupported veto premise, "
+            "and reconcile the strongest surviving dated adverse evidence. Remove every "
+            "flagged claim instead of paraphrasing it. State volume only as an observed "
+            "ratio without inferring liquidity, absorption, participant identity, or order "
+            "flow. Treat the LSTM score only as an uncalibrated prior and never say it "
+            "confirms, validates, proves, or quantifies a market outcome. Do not repeat "
+            "issue codes. Do not use or infer later outcomes."
+        )
+    preserve_action = bool(
+        (state.get('lstm_signal_context') or state.get('market_regime_validation'))
+        and not invalid_pm_veto
+    )
     if preserve_action:
         instruction += (
             "\nFor this bounded factual repair, preserve the original action/rating exactly. "
             "Correct facts, decision fields and uncertainty only; do not make a new trading decision."
         )
-    repair_prompt = (
-        prompt + [{"role": "user", "content": instruction}]
-        if isinstance(prompt, list) else prompt + "\n\n" + instruction
-    )
+    if invalid_pm_veto:
+        risk_history = (state.get("risk_debate_state") or {}).get("history", "")
+        repair_prompt = (
+            "Correct one frozen Portfolio Manager decision. Do not fetch data, use "
+            "current information, or infer later outcomes. Use only the evidence below.\n\n"
+            "Trade context:\n" + str(state.get("trade_context_note", ""))[:2_000]
+            + "\n\nFrozen market outlook:\n" + str(state.get("market_outlook_context", ""))[:3_000]
+            + "\n\nResearch Manager plan:\n" + str(state.get("investment_plan", ""))[:6_000]
+            + "\n\nUpstream Trader BUY:\n" + str(state.get("trader_investment_plan", ""))[:8_000]
+            + "\n\nRisk debate:\n" + str(risk_history)[:8_000]
+            + "\n\nCorrection requirements:\n" + instruction
+        )
+    else:
+        repair_prompt = (
+            prompt + [{"role": "user", "content": instruction}]
+            if isinstance(prompt, list) else prompt + "\n\n" + instruction
+        )
     repaired = invoke_structured_or_freetext(
         structured_llm, llm, repair_prompt, render, agent_name + " grounding repair",
     )
@@ -344,10 +379,18 @@ def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render,
     if action_changed:
         repaired = draft
     remaining = decision_grounding_issues(repaired, state) + decision_contract_issues(repaired, state, agent_name)
+    if invalid_pm_veto and _explicit_actions(repaired) != {"buy"}:
+        remaining.append(
+            "INVALID_VETO_OVERRIDE: Unsupported PM veto did not resolve to the upstream Trader BUY"
+        )
     if action_changed:
         remaining.append("ACTION_CHANGE_REJECTED: factual repair changed the original decision; original draft retained")
     prefix = "FINAL" if agent_name == "Portfolio Manager" else agent_name.upper().replace(" ", "_")
     if remaining:
+        if invalid_pm_veto:
+            repaired = draft
         repaired += "\n\n**Unresolved evidence issues** (validation, not a decision override):\n- " + "\n- ".join(remaining)
         return repaired, [f"INVALID_{prefix}_GROUNDING"]
+    if invalid_pm_veto:
+        return repaired, ["REPAIRED_INVALID_PM_VETO_TO_BUY"]
     return repaired, [f"REPAIRED_{prefix}_GROUNDING"]

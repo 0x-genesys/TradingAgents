@@ -27,14 +27,14 @@ def test_veto_evidence(reason, bad):
     assert not decision_contract_issues(veto(reason, 'Buy'), state, 'Portfolio Manager')
 
 
-def test_buy_veto_repair_can_retain_hold_on_uncertainty():
+def test_buy_veto_repair_requires_buy_when_override_basis_is_invalid():
     state = _decision_state()
     state['trader_investment_plan'] = 'Action: Buy'
     draft = veto('The liquidity vacuum (0.47x average volume) undermines the rebound.')
-    corrected = veto('Participation was below average. Bid depth is unknown; I remain flat on forecast uncertainty.')
+    corrected = veto('Participation was below average. Bid depth is unknown; forecast uncertainty remains.', 'Buy')
     llm = Mock()
     llm.invoke.return_value = AIMessage(content=corrected)
     result, tags = repair_decision_grounding(draft, state, 'prompt', None, llm, str, 'Portfolio Manager')
     assert result == corrected
-    assert tags == ['REPAIRED_FINAL_GROUNDING']
+    assert tags == ['REPAIRED_INVALID_PM_VETO_TO_BUY']
     llm.invoke.assert_called_once()
