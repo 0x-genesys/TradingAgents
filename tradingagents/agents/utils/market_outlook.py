@@ -151,7 +151,7 @@ def get_market_outlook_instruction(state: dict) -> str:
     if not outlook:
         return ""
     errors = state.get("market_outlook_validation") or []
-    if errors or outlook.get("stance") == "UNKNOWN":
+    if errors or not isinstance(outlook, dict) or outlook.get("stance") == "UNKNOWN":
         return (
             "\n\nMARKET OUTLOOK: UNKNOWN. The market-level 2-3 session outlook is unavailable "
             "or uncertain; this is not bearish evidence and must not affect the action."
