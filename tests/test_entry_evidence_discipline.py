@@ -53,3 +53,16 @@ def test_missing_data_is_not_forced_into_evidence():
     assert not find_entry_evidence_issues(
         '**Supporting Evidence**: None verified\n**Contradicting Evidence**: None verified',
         {'lstm_signal_context': {}})
+
+
+def test_prefixed_atr_distance_does_not_falsely_conflict():
+    state = {
+        'lstm_signal_context': {
+            'trade': {'target_price': 925.97, 'stop_loss_price': 858.55},
+            'signal': {'close': 899.00, 'atr14': 29.63},
+        }
+    }
+    # 26.97 / 29.63 = 0.9102 ATR target, 40.45 / 29.63 = 1.3652 ATR stop.
+    text = "The ATR path asymmetry (0.91 ATR target vs 1.37 ATR stop) is a range observation."
+    issues = find_entry_evidence_issues(text, state)
+    assert not any('ATR_DISTANCE_CONFLICT' in issue for issue in issues)

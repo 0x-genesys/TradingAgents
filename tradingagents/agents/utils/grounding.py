@@ -115,12 +115,17 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
             if price and not math.isclose(float(price[1].replace(",", "")), levels[name + "_price"], abs_tol=tolerance + 1e-8):
                 issues.append(f"FIXED_LEVEL_CONFLICT: {name} price={levels[name + '_price']:.4f}: {clause}")
             # Do not associate a stop mention with a later target's ATR value (or vice versa).
-            distances = re.finditer(
+            other = "stop" if name == "target" else "target"
+            p1 = (
                 rf"\b{name}(?: distance)?\b(?:(?!\b(?:target|stop)\b).){{0,65}}?"
-                r"(\d+(?:\.\d+)?)\s*ATRs?\b", clause, re.I,
+                rf"(\d+(?:\.\d+)?)\s*ATRs?(?!\s*(?:to\s+|for\s+)?{other}\b)"
             )
-            for distance in distances:
-                if not math.isclose(float(distance[1]), levels[name + "_distance_atr"], abs_tol=0.06):
+            p2 = rf"(\d+(?:\.\d+)?)\s*ATRs?\s*(?:to\s+|for\s+)?\b{name}\b"
+            matched_distances = [
+                float(m) for m in re.findall(p1, clause, re.I) + re.findall(p2, clause, re.I)
+            ]
+            for distance in matched_distances:
+                if not math.isclose(distance, levels[name + "_distance_atr"], abs_tol=0.06):
                     issues.append(f"ATR_DISTANCE_CONFLICT: {name}={levels[name + '_distance_atr']:.4f} ATR: {clause}")
         if re.search(r"target.{0,100}(?:maps? directly|mapped directly|coincides|equals).{0,50}MA20/MA50", clause, re.I):
             ma20, ma50 = values["sma20"], values["sma50"]
