@@ -27,6 +27,7 @@ from tradingagents.agents.risk_mgmt import (
 from tradingagents.agents.schemas import (
     EvidenceLimitation,
     LSTMThesisAssessment,
+    PMBuyReassessment,
     PortfolioDecision,
     PortfolioRating,
     ResearchPlan,
@@ -594,7 +595,13 @@ def test_structured_pm_gets_bounded_repair_and_retains_action():
     llm = Mock()
     llm.with_structured_output.return_value.invoke.side_effect = [
         PortfolioDecision(rating=PortfolioRating.BUY, executive_summary="Review", investment_thesis="The LSTM proves institutional absorption."),
-        PortfolioDecision(rating=PortfolioRating.BUY, executive_summary="Review", investment_thesis="Institutional flow is unknown; a reversal remains a hypothesis.", candidate_rank=2, lstm_thesis_assessment='SUPPORTED'),
+        PMBuyReassessment(
+            action=TraderAction.BUY,
+            rationale="Institutional flow is unknown; the dated momentum improvement supports entry.",
+            supporting_evidence=["The dated momentum observation is improving."],
+            contradicting_evidence=["Participant identity remains unknown."],
+            forecast_uncertainty=["Whether momentum continues within the horizon."],
+        ),
     ]
     result = portfolio_manager.create_portfolio_manager(llm)(_decision_state())
     assert llm.with_structured_output.return_value.invoke.call_count == 2

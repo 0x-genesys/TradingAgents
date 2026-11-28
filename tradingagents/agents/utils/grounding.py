@@ -9,6 +9,15 @@ from __future__ import annotations
 import math
 import re
 
+from tradingagents.agents.schemas import (
+    EvidenceLimitation,
+    LSTMThesisAssessment,
+    PMBuyReassessment,
+    PortfolioDecision,
+    PortfolioRating,
+    TraderAction,
+    render_pm_decision,
+)
 from tradingagents.agents.utils.agent_utils import (
     find_trade_arithmetic_issues,
     find_unsupported_optional_source_claims,
@@ -38,8 +47,8 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
     levels = fixed_trade_facts(context)
     issues = []
     model = r"\b(?:lstm|model|score|rank(?:ing)?|feature|geometry|quantitative prior)\b"
-    proof = r"\b(?:confirms?|validates?|proves?|guarantees?|establishes?)\b"
-    market_truth = r"intact|exhaustion|institutional|absorption|structural failure|non-destructive|uptrend|not occurring|trend breakdown"
+    proof = r"\b(?:affirms?|confirms?|validates?|proves?|guarantees?|establishes?)\b"
+    market_truth = r"intact|exhaustion|institutional|absorption|structural failure|non-destructive|uptrend|not occurring|trend breakdown|upward resolution|target.first|upside outcome"
     negation = r"\b(?:cannot|can't|doesn't|does not|not|no evidence to|insufficient evidence to)\s+(?:(?:by itself|itself|alone|necessarily)\s+)?(?:confirm|validate|prove|guarantee|establish)\b"
     aliases = [
         (r"(?:five[- ](?:day|session)|5[- ]?(?:d|day|session)) return", "return_5d", 100),
@@ -58,7 +67,7 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
         # Conditional scenarios and explicit denials are not asserted observations.
         hypothetical = bool(re.match(r"(?:if|suppose|assuming|hypothetically)\b", clause, re.I))
         if not hypothetical:
-            for part in re.split(r",\s*(?:but|yet)\s*", clause, flags=re.I):
+            for part in re.split(r",\s*(?:but|yet|and)\s*", clause, flags=re.I):
                 if (re.search(model, part, re.I) and re.search(proof, part, re.I)
                         and re.search(market_truth, part, re.I)
                         and not re.search(negation, part, re.I)):
@@ -94,9 +103,10 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
                 if sign and ((sign[1].lower() == "positive" and expected < 0) or (sign[1].lower() == "negative" and expected > 0)):
                     issues.append(f"SIGN_CONFLICT: {key}={expected} as of {facts_date}: {clause}")
 
-        if (re.search(r"(?:volume|participation).{0,100}(?:confirms?|proves?|indicat(?:es|ing)).{0,80}(?:absorption|seller exhaustion|institutional)", clause, re.I)
+        if (re.search(r"(?:volume|participation).{0,100}(?:confirms?|proves?|indicat(?:es|ing)|reflects?|represents?|is characteristic of).{0,80}(?:absorption|supply exhaustion|seller exhaustion|healthy digestion|profit.taking|institutional)", clause, re.I)
                 and not re.search(negation, clause, re.I)
-                and not re.search(r"rather than (?:proven |verified )?(?:absorption|seller exhaustion|institutional)", clause, re.I)):
+                and not re.search(r"\b(?:may|might|could|unverified|unknown)\b|hypothes", clause, re.I)
+                and not re.search(r"rather than (?:proven |verified )?(?:absorption|supply exhaustion|seller exhaustion|healthy digestion|institutional)", clause, re.I)):
             issues.append("UNVERIFIED_ORDER_FLOW: volume alone does not establish absorption or participant identity: " + clause)
         for name in ("target", "stop"):
             price = re.search(rf"\b{name}(?: loss)?(?: price)?\s*(?:is|at|of|:|=)?\s*[\u20b9$]\s*([\d,]+(?:\.\d+)?)", clause, re.I)
@@ -204,7 +214,7 @@ def find_microstructure_claims(text: str, state: dict) -> list[str]:
         if promoted_to_fact:
             issues.append('MICROSTRUCTURE_INFERENCE: An unverified liquidity hypothesis cannot establish execution risk: ' + clause)
             continue
-        if re.search(r'hypothes|unknown|unverified|unavailable|rather than|cannot|does not|may|might|could', clause, re.I):
+        if re.search(r'hypothes|unknown|unverified|unavailable|rather than|cannot|does not|may|might|could|without\b|no\b', clause, re.I):
             continue
         assertion = re.search(r'\b(?:indicates?|indicating|creates?|creating|confirms?|proves?|verified|observed|demonstrates?)\b', clause, re.I)
         if assertion:
@@ -217,7 +227,7 @@ def _veto_basis_issue(reason: str, state: dict) -> str | None:
     for clause in _clauses(reason):
         unsupported = find_microstructure_claims(clause, state) or find_unsupported_optional_source_claims(clause, state)
         if not unsupported:
-            if re.search(r"\b(?:unknown|unverified|hypothetical|could|might|may|not)\b", clause, re.I):
+            if re.search(r"\b(?:unknown|unverified|hypothetical|could|might|may|not|without|no)\b", clause, re.I):
                 continue
             volume_as_depth = re.search(r"liquidity vacuum|thin bids?", clause, re.I) and re.search(r"\bvolume\b", clause, re.I)
             requires_flow = re.search(r"\brequires? (?:confirmed|verified) (?:bid absorption|order.flow confirmation)", clause, re.I)
@@ -267,9 +277,9 @@ def find_target_path_issues(text: str, state: dict) -> list[str]:
             continue
         if re.match(r'(?:if|suppose|assuming|hypothetically)\b', clause, re.I):
             continue
-        if (re.search(r'(?:closer target|target distance|payoff (?:geometry|arithmetic|asymmetry)|spatial asymmetry)', clause, re.I)
-                and re.search(r'(?:mathematically favors|ensures?|guarantees?|proves?|inherently favors)', clause, re.I)
-                and re.search(r'(?:upside|probab|edge|target.first|target capture)', clause, re.I)):
+        if (re.search(r'(?:closer target|target distance|atr geometry|(?:atr[- ]weighted )?(?:path|payoff) asymmetry|payoff (?:geometry|arithmetic)|spatial asymmetry)', clause, re.I)
+                and re.search(r'(?:favors?|favoring|favorable|mathematically favors?|ensures?|guarantees?|proves?|inherently favors|tilts?|biases?|skews?|supports?)', clause, re.I)
+                and re.search(r'(?:upside|probab|edge|target[- ](?:first|precedence|priority|before[- ]stop)|target capture)', clause, re.I)):
             issues.append('DISTANCE_NOT_EDGE: A nearer target alone does not establish directional edge or positive expectancy. Explain dated ticker-specific evidence, preserving valid distance arithmetic: ' + clause)
         if (re.search(r'\b(?:lstm|model|score|rank)\b', clause, re.I)
                 and re.search(r'\bhistoric(?:al|ally)\b', clause, re.I)
@@ -287,6 +297,34 @@ def find_target_path_issues(text: str, state: dict) -> list[str]:
     return issues
 
 
+def find_pullback_grounding_issues(text: str, state: dict) -> list[str]:
+    context = state.get("lstm_signal_context")
+    if not context:
+        return []
+    signal = context.get("signal") or {}
+    values = signal.get("technical_snapshot", {}).get("values", {})
+    rp20 = values.get("range_position_20d")
+    r5 = values.get("return_5d")
+    if rp20 is None or r5 is None:
+        return []
+    if rp20 < 0.80 or r5 <= -0.01:
+        return []
+    if bool(_explicit_actions(text) & {"hold", "sell"}):
+        return []
+    issues = []
+    pullback_claim = r"(?:pullback|digestion|stopped falling|stabilis(?:ing|ation)|stabiliz(?:ing|ation))"
+    negation = r"\b(?:not|never|cannot|neither|no|without|unresolved|hypothetical|collapses?|fails?|absent|lacking|unsupported|invalid|reject(?:ed|s)?|disproved)\b"
+    for clause in _clauses(text):
+        if re.search(negation, clause, re.I):
+            continue
+        if re.search(pullback_claim, clause, re.I) and re.search(r"\b(?:setup|entry|opportunity|resumption|phase|observation|support(?:ing|s)?)\b", clause, re.I):
+            issues.append(
+                f"UNGROUNDED_PULLBACK_SETUP: Price at range position {rp20:.2f} (>= 0.80) with 5d return {r5 * 100:+.2f}% (> -1.0%) "
+                f"is near-high consolidation, not an established pullback or healthy digestion: {clause}"
+            )
+    return issues
+
+
 def decision_grounding_issues(text: str, state: dict) -> list[str]:
     return list(dict.fromkeys(
         find_unsupported_optional_source_claims(text, state)
@@ -296,6 +334,7 @@ def decision_grounding_issues(text: str, state: dict) -> list[str]:
         + find_regime_evidence_issues(text, state)
         + find_entry_evidence_issues(text, state)
         + find_target_path_issues(text, state)
+        + find_pullback_grounding_issues(text, state)
     ))
 
 
@@ -310,7 +349,61 @@ def flag_incomplete_decision(text: str, state: dict, agent_name: str):
     return text, [f'INVALID_{prefix}_GROUNDING']
 
 
-def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render, agent_name):
+def _render_pm_buy_reassessment(result: PMBuyReassessment, state: dict) -> str:
+    if result.action == TraderAction.BUY and not result.supporting_evidence:
+        raise ValueError("BUY reassessment requires surviving positive evidence")
+    rank = ((state.get("lstm_signal_context") or {}).get("signal") or {}).get("rank")
+    assessment = {
+        TraderAction.BUY: LSTMThesisAssessment.SUPPORTED,
+        TraderAction.HOLD: LSTMThesisAssessment.INSUFFICIENT_EVIDENCE,
+        TraderAction.SELL: LSTMThesisAssessment.REJECTED,
+    }[result.action]
+    summary = {
+        TraderAction.BUY: "Enter the supplied long trade.",
+        TraderAction.HOLD: "Stay flat while the target-before-stop path remains unresolved.",
+        TraderAction.SELL: "Avoid the supplied long trade because dated evidence is adverse.",
+    }[result.action]
+    supporting = "; ".join(result.supporting_evidence) or "None verified"
+    opposing = "; ".join(result.contradicting_evidence) or "None verified"
+    decision = PortfolioDecision(
+        rating=PortfolioRating(result.action.value),
+        executive_summary=summary + " " + result.rationale,
+        investment_thesis=result.rationale,
+        risk_reconciliation=(
+            f"Evidence for the upward thesis: {supporting}. "
+            f"Evidence against it: {opposing}. Weighting: {result.rationale}"
+        ),
+        trader_disagreement_reason=(
+            result.rationale if result.action != TraderAction.BUY else None
+        ),
+        lstm_thesis_assessment=assessment,
+        candidate_rank=rank,
+        supporting_evidence=result.supporting_evidence,
+        contradicting_evidence=result.contradicting_evidence,
+        model_disagreement_reason=(
+            result.rationale if result.action != TraderAction.BUY else None
+        ),
+        evidence_limitation=(
+            EvidenceLimitation.FORECAST_UNCERTAINTY
+            if result.forecast_uncertainty
+            else EvidenceLimitation.NONE
+        ),
+        missing_inputs=[],
+        forecast_uncertainty=result.forecast_uncertainty,
+    )
+    return render_pm_decision(decision)
+
+
+def repair_decision_grounding(
+    draft,
+    state,
+    prompt,
+    structured_llm,
+    llm,
+    render,
+    agent_name,
+    pm_buy_reassessment_llm=None,
+):
     """Request at most one complete correction with bounded action handling."""
     if not state.get("lstm_signal_context") and not state.get("market_regime_validation") and agent_name != "Portfolio Manager":
         return draft, []
@@ -323,6 +416,21 @@ def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render,
         and unsupported_veto
         and _explicit_actions(state.get("trader_investment_plan", "")) == {"buy"}
         and bool(_explicit_actions(draft) & {"hold", "sell"})
+    )
+    material_buy_issue_prefixes = (
+        "DISTANCE_NOT_EDGE",
+        "MICROSTRUCTURE_INFERENCE",
+        "MODEL_INFLUENCE_NOT_MARKET_PROOF",
+        "RANK_IS_NOT_HIT_PROBABILITY",
+        "UNSOURCED_HIT_PROBABILITY",
+        "UNSUPPORTED_HISTORICAL_EDGE",
+        "UNVERIFIED_ORDER_FLOW",
+        "UNGROUNDED_PULLBACK_SETUP",
+    )
+    invalid_pm_buy_basis = (
+        agent_name == "Portfolio Manager"
+        and _explicit_actions(draft) == {"buy"}
+        and any(issue.startswith(material_buy_issue_prefixes) for issue in issues)
     )
     instruction = (
         "Your draft has evidence-validation issues. Rewrite the complete decision once. "
@@ -345,24 +453,43 @@ def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render,
             "confirms, validates, proves, or quantifies a market outcome. Do not repeat "
             "issue codes. Do not use or infer later outcomes."
         )
+    if invalid_pm_buy_basis:
+        instruction += (
+            "\nThe BUY draft uses at least one invalid directional premise. Remove every "
+            "flagged premise, then independently choose BUY, HOLD, or SELL from the surviving "
+            "frozen evidence. Do not preserve BUY merely because it was the original action. "
+            "A BUY needs dated positive target-path evidence beyond model score/rank, target "
+            "distance, moving-average membership, or an unsupported volume interpretation. "
+            "Near-high consolidation is not an established pullback or healthy digestion. "
+            "A HOLD must reflect unresolved forecast evidence, not a universal demand for "
+            "volume expansion or a completed reversal. Do not use or infer later outcomes."
+        )
     preserve_action = bool(
         (state.get('lstm_signal_context') or state.get('market_regime_validation'))
         and not invalid_pm_veto
+        and not invalid_pm_buy_basis
     )
     if preserve_action:
         instruction += (
             "\nFor this bounded factual repair, preserve the original action/rating exactly. "
             "Correct facts, decision fields and uncertainty only; do not make a new trading decision."
         )
-    if invalid_pm_veto:
+    if invalid_pm_veto or invalid_pm_buy_basis:
         risk_history = (state.get("risk_debate_state") or {}).get("history", "")
+        task = (
+            "Correct one frozen Portfolio Manager decision."
+            if invalid_pm_veto
+            else "Re-evaluate one frozen Portfolio Manager BUY after removing invalid premises."
+        )
         repair_prompt = (
-            "Correct one frozen Portfolio Manager decision. Do not fetch data, use "
+            task + " Do not fetch data, use "
             "current information, or infer later outcomes. Use only the evidence below.\n\n"
             "Trade context:\n" + str(state.get("trade_context_note", ""))[:2_000]
+            + "\n\nFrozen LSTM context:\n" + str(state.get("lstm_context_note", ""))[:6_000]
             + "\n\nFrozen market outlook:\n" + str(state.get("market_outlook_context", ""))[:3_000]
             + "\n\nResearch Manager plan:\n" + str(state.get("investment_plan", ""))[:6_000]
-            + "\n\nUpstream Trader BUY:\n" + str(state.get("trader_investment_plan", ""))[:8_000]
+            + ("\n\nUpstream Trader BUY:\n" if invalid_pm_veto else "\n\nUpstream Trader decision:\n")
+            + str(state.get("trader_investment_plan", ""))[:8_000]
             + "\n\nRisk debate:\n" + str(risk_history)[:8_000]
             + "\n\nCorrection requirements:\n" + instruction
         )
@@ -371,9 +498,16 @@ def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render,
             prompt + [{"role": "user", "content": instruction}]
             if isinstance(prompt, list) else prompt + "\n\n" + instruction
         )
-    repaired = invoke_structured_or_freetext(
-        structured_llm, llm, repair_prompt, render, agent_name + " grounding repair",
-    )
+    if invalid_pm_buy_basis and pm_buy_reassessment_llm is not None:
+        try:
+            reassessment = pm_buy_reassessment_llm.invoke(repair_prompt)
+            repaired = _render_pm_buy_reassessment(reassessment, state)
+        except Exception:
+            repaired = draft
+    else:
+        repaired = invoke_structured_or_freetext(
+            structured_llm, llm, repair_prompt, render, agent_name + " grounding repair",
+        )
     original_actions = _explicit_actions(draft)
     action_changed = preserve_action and bool(original_actions) and original_actions != _explicit_actions(repaired)
     if action_changed:
@@ -383,14 +517,20 @@ def repair_decision_grounding(draft, state, prompt, structured_llm, llm, render,
         remaining.append(
             "INVALID_VETO_OVERRIDE: Unsupported PM veto did not resolve to the upstream Trader BUY"
         )
+    if invalid_pm_buy_basis and len(_explicit_actions(repaired)) != 1:
+        remaining.append(
+            "INVALID_BUY_RECONSIDERATION: Corrected PM decision must contain exactly one action"
+        )
     if action_changed:
         remaining.append("ACTION_CHANGE_REJECTED: factual repair changed the original decision; original draft retained")
     prefix = "FINAL" if agent_name == "Portfolio Manager" else agent_name.upper().replace(" ", "_")
     if remaining:
-        if invalid_pm_veto:
+        if invalid_pm_veto or invalid_pm_buy_basis:
             repaired = draft
         repaired += "\n\n**Unresolved evidence issues** (validation, not a decision override):\n- " + "\n- ".join(remaining)
         return repaired, [f"INVALID_{prefix}_GROUNDING"]
     if invalid_pm_veto:
         return repaired, ["REPAIRED_INVALID_PM_VETO_TO_BUY"]
+    if invalid_pm_buy_basis and _explicit_actions(repaired) != {"buy"}:
+        return repaired, ["REPAIRED_INVALID_PM_BUY_BASIS"]
     return repaired, [f"REPAIRED_{prefix}_GROUNDING"]

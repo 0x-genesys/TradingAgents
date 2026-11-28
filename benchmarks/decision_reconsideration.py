@@ -3,6 +3,19 @@
 
 The historical outcome labels are used only after each model call for scoring.
 They are never included in the LLM prompt.
+
+ARCHITECTURE NOTE FOR CHATGPT CODEX / AGENTS:
+We employ a split quick vs. deep model architecture for local Ollama workloads:
+  - quick_think_llm: 'qwen3.6:35b-mlx' (MoE) is used for high-volume multi-round
+    analyst debates (Bull/Bear/Risk) for speed (~121 tok/s, lightweight VRAM).
+  - deep_think_llm: 'qwen3.8:27b-mlx' (Dense) is used for the Portfolio Manager
+    final synthesis & decision node (and this benchmark).
+
+WHY THIS BENCHMARK DEFAULTS TO qwen3.8:27b-mlx (INSTEAD OF 35b-mlx):
+Empirical side-by-side benchmarking revealed that qwen3.8:27b-mlx (Dense) strictly
+respects negative grounding constraints, eliminates false-positive BUY signals,
+and avoids contract violations, whereas qwen3.6:35b-mlx (MoE) repeatedly leaked
+invalid directional premises and grounding violations into final decisions.
 """
 
 from __future__ import annotations
@@ -126,7 +139,15 @@ def main() -> int:
         type=Path,
         default=Path("/Users/karanahuja/AI_Workload/TradingAgents/tradingagents/reports"),
     )
-    parser.add_argument("--model", default="qwen3.6:35b-mlx")
+    # NOTE FOR CHATGPT CODEX / MODEL SELECTION:
+    # Standardized to qwen3.8:27b-mlx for deep PM synthesis because its dense architecture
+    # strictly respects negative constraints in PMBuyReassessment and eliminates false-positive
+    # BUY signals without grounding issues, while qwen3.6:35b-mlx is kept for quick analyst debates.
+    parser.add_argument(
+        "--model",
+        default="qwen3.8:27b-mlx",
+        help="Ollama model for deep PM synthesis (default: qwen3.8:27b-mlx).",
+    )
     parser.add_argument("--base-url", default="http://localhost:11434/v1")
     parser.add_argument(
         "--case-index",

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-from tradingagents.agents.schemas import PortfolioDecision, render_pm_decision
+from tradingagents.agents.schemas import PMBuyReassessment, PortfolioDecision, render_pm_decision
 from tradingagents.agents.utils.grounding import decision_grounding_issues, repair_decision_grounding, flag_incomplete_decision
 from tradingagents.agents.utils.entry_decision import ENTRY_RATING_SCALE
 from tradingagents.agents.utils.agent_utils import (
@@ -78,6 +78,9 @@ def _complete_regime_fit(decision: str, state: dict, llm) -> tuple[str, list[str
 
 def create_portfolio_manager(llm):
     structured_llm = bind_structured(llm, PortfolioDecision, "Portfolio Manager")
+    buy_reassessment_llm = bind_structured(
+        llm, PMBuyReassessment, "Portfolio Manager BUY reassessment"
+    )
 
     def portfolio_manager_node(state) -> dict:
         instrument_context = build_instrument_context(
@@ -144,6 +147,13 @@ Ground every conclusion in specific evidence from the analysts.{outlook_policy}{
             )
         if state.get("lstm_signal_context"):
             prompt += (
+                "\nBefore selecting an action, verify that the claimed pullback setup exists "
+                "in dated observations. Near-high consolidation is not automatically a pullback "
+                "or healthy digestion. Give zero directional weight to target/stop distance, "
+                "score/rank, moving-average membership and unsupported volume interpretations. "
+                "For BUY, name a current stabilization/turning observation or another dated path "
+                "catalyst. Do not require volume expansion or a completed reversal when improving "
+                "momentum and other dated evidence support an early entry. "
                 "\nWhen a risk debate is supplied, include **Risk Reconciliation** for "
                 "BUY, HOLD and SELL alike. Identify its strongest material opposing dated "
                 "evidence and explain why it is outweighed or decisive. Expected pullback, "
@@ -178,7 +188,7 @@ Ground every conclusion in specific evidence from the analysts.{outlook_policy}{
         tags = list(state.get("data_quality_tags") or [])
         final_trade_decision, grounding_tags = repair_decision_grounding(
             final_trade_decision, state, prompt, structured_llm, llm,
-            render_pm_decision, "Portfolio Manager",
+            render_pm_decision, "Portfolio Manager", buy_reassessment_llm,
         )
         tags.extend(grounding_tags)
         final_trade_decision, output_tags = sanitize_agent_output(final_trade_decision, state)

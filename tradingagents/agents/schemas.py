@@ -293,9 +293,11 @@ class PortfolioDecision(EntryEvidence):
         description=(
             "Required for LSTM decisions with a risk debate, for BUY, HOLD and SELL alike. "
             "Identify the strongest material opposing dated evidence and explain why it is "
-            "outweighed or decisive. Expected pullback, SMA200 membership and target distance "
-            "alone are insufficient. Distinguish observed facts from hypotheses. If no "
-            "material opposition exists, explain why; never invent it or change action to agree."
+            "outweighed or decisive. Give zero directional weight to target/stop distance, "
+            "score/rank, moving-average membership and unsupported low-volume interpretations. "
+            "Near-high consolidation is not automatically a pullback or healthy digestion. "
+            "Improving momentum can support an early entry, so do not require volume expansion "
+            "or a completed reversal. Distinguish facts from hypotheses and never invent opposition."
         ),
     )
     trader_disagreement_reason: Optional[str] = Field(
@@ -382,6 +384,33 @@ class PortfolioDecision(EntryEvidence):
         description=(
             "Explain any disagreement between the final rating and the LSTM upward thesis."
         ),
+    )
+
+
+class PMBuyReassessment(BaseModel):
+    """Small, bounded schema used only when a PM BUY has an invalid basis."""
+
+    action: TraderAction = Field(
+        description=(
+            "Independently choose Buy, Hold, or Sell after removing every flagged premise. "
+            "Do not preserve Buy merely because it was the original action."
+        ),
+    )
+    rationale: str = Field(
+        description=(
+            "Concise weighting of the surviving dated evidence for target before stop. "
+            "Do not use model score/rank, target distance, moving-average membership, or an "
+            "unsupported volume interpretation as directional proof."
+        ),
+    )
+    supporting_evidence: list[str] = Field(
+        description="Surviving dated evidence for the upward thesis. Use [] when none.",
+    )
+    contradicting_evidence: list[str] = Field(
+        description="Surviving dated evidence against the upward thesis. Use [] when none.",
+    )
+    forecast_uncertainty: list[str] = Field(
+        description="Unresolved future path questions despite available facts. Use [] when none.",
     )
 
 
