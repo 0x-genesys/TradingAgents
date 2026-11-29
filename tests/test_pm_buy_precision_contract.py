@@ -247,9 +247,77 @@ def test_invalid_pm_buy_reconsideration_fails_closed_when_rewrite_is_invalid():
         draft, state, "prompt", None, llm, str, "Portfolio Manager", reassessment_llm
     )
 
-    assert parse_rating(result) == "Buy"
+    assert parse_rating(result) == "Hold"
     assert tags == ["INVALID_FINAL_GROUNDING"]
     assert "Unresolved evidence issues" in result
+
+
+def test_tiered_buy_reconsideration_preserves_buy_when_only_cosmetic_warning():
+    state = _decision_state()
+    draft = _pm_decision(
+        "Buy",
+        "Thin volume reflects supply exhaustion and supports entry.",
+    )
+    llm = Mock()
+    reassessment_llm = Mock()
+    # Reassessment chooses BUY with clean directional thesis, but slight indicator conflict in prose
+    reassessment_llm.invoke.return_value = PMBuyReassessment(
+        action=TraderAction.BUY,
+        rationale="The dated price action has stabilized at support while RSI14 is 45.0.",
+        supporting_evidence=["Price holds key support above moving averages."],
+        contradicting_evidence=["Near-term volatility remains active."],
+        forecast_uncertainty=["Whether the reversal begins in the early sessions."],
+    )
+
+    result, tags = repair_decision_grounding(
+        draft, state, "prompt", None, llm, str, "Portfolio Manager", reassessment_llm
+    )
+
+    # Reassessment chosen BUY with no material directional violations is preserved
+    assert parse_rating(result) == "Buy"
+    assert "REPAIRED_WITH_WARNING" in tags or "REPAIRED_FINAL_GROUNDING" in tags
+
+
+def test_order_flow_disclaimer_not_flagged_as_unverified_order_flow():
+    state = _decision_state()
+    disclaimer = (
+        "No direct order-flow, depth, or absorption data exists to confirm that "
+        "the 21× volume close represents institutional accumulation rather than distribution."
+    )
+    issues = decision_grounding_issues(disclaimer, state)
+    assert not any("UNVERIFIED_ORDER_FLOW" in i for i in issues)
+
+
+def test_microstructure_open_question_not_flagged_as_microstructure_inference():
+    state = _decision_state()
+    uncertainty = (
+        "Whether the 42%-of-average volume represents genuine seller exhaustion "
+        "(low supply, easy for buyers to reclaim) or a liquidity vacuum that allows "
+        "price to drift lower before buyers re-engage, creating whipsaw risk near the stop."
+    )
+    issues = decision_grounding_issues(uncertainty, state)
+    assert not any("MICROSTRUCTURE_INFERENCE" in i for i in issues)
+
+
+def test_macro_liquidity_sensitivity_not_flagged_as_microstructure_inference():
+    state = _decision_state()
+    macro_text = (
+        "The Nepal flood event produced a dated ~4% single-day dip, "
+        "demonstrating observed macro/liquidity sensitivity."
+    )
+    issues = decision_grounding_issues(macro_text, state)
+    assert not any("MICROSTRUCTURE_INFERENCE" in i for i in issues)
+
+
+def test_rsi_transition_not_flagged_as_numeric_conflict():
+    state = _decision_state()
+    # In _decision_state(), expected RSI14 is 42.0.
+    # Verify that the transition 'RSI 72→42.0' extracts current 42.0 instead of flagging prior 72.
+    transition_text = (
+        "The pullback itself is verified (RSI 72→42.0, price resting above SMA20)."
+    )
+    issues = decision_grounding_issues(transition_text, state)
+    assert not any("NUMERIC_CONFLICT" in i for i in issues)
 
 
 def test_buy_precision_benchmark_defaults_to_deep_model():

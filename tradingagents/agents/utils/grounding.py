@@ -49,7 +49,7 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
     model = r"\b(?:lstm|model|score|rank(?:ing)?|feature|geometry|quantitative prior)\b"
     proof = r"\b(?:affirms?|confirms?|validates?|proves?|guarantees?|establishes?)\b"
     market_truth = r"intact|exhaustion|institutional|absorption|structural failure|non-destructive|uptrend|not occurring|trend breakdown|upward resolution|target.first|upside outcome"
-    negation = r"\b(?:cannot|can't|doesn't|does not|not|no evidence to|insufficient evidence to)\s+(?:(?:by itself|itself|alone|necessarily)\s+)?(?:confirm|validate|prove|guarantee|establish)\b"
+    negation = r"\b(?:cannot|can't|doesn't|does not|not|no evidence to|insufficient evidence to|no direct|without confirmed|no confirmed|without|neither)\s+(?:(?:by itself|itself|alone|necessarily|data exists to|order-flow data exists to|order flow data exists to)\s+)?(?:confirm|validate|prove|guarantee|establish)\b"
     aliases = [
         (r"(?:five[- ](?:day|session)|5[- ]?(?:d|day|session)) return", "return_5d", 100),
         (r"(?:twenty[- ](?:day|session)|20[- ]?(?:d|day|session)) return", "return_20d", 100),
@@ -87,8 +87,13 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
             expected = values.get(key)
             if expected is None or hypothetical:
                 continue
-            pattern = rf"(?<!/)\b{alias}\b\s*(?:(?:is|at|of|=|:|reading of)\s*)?([+-]?\d[\d,]*(?:\.\d+)?)"
-            for match in re.finditer(pattern, clause, re.I):
+            transition = re.search(rf"\b{alias}\b\s*(?:(?:cooled|normalized|retreated|fell|dropped|fell from|from)\s+)?\d+(?:\.\d+)?\s*(?:->|→|to)\s*([+-]?\d[\d,]*(?:\.\d+)?)", clause, re.I)
+            if transition:
+                matches = [transition]
+            else:
+                pattern = rf"(?<!/)\b{alias}\b\s*(?:(?:is|at|of|=|:|reading of)\s*)?([+-]?\d[\d,]*(?:\.\d+)?)"
+                matches = list(re.finditer(pattern, clause, re.I))
+            for match in matches:
                 if state.get("market_regime_validation") and re.search(
                     r"(?:universe|market[- ]regime|mean)\s+(?:mean\s+)?$", clause[:match.start()], re.I,
                 ):
@@ -96,7 +101,12 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
                 if key in {"sma20", "sma50", "sma200", "ema10", "vwma20"} and re.match(r"\s*(?:[x×%]|times\b)", clause[match.end():], re.I):
                     continue
                 actual = float(match.group(1).replace(",", ""))
-                if not math.isclose(actual, float(expected) * scale, abs_tol=0.06, rel_tol=0.001):
+                num_str = match.group(1)
+                decimals = len(num_str.split(".")[1]) if "." in num_str else 0
+                tol = max(0.06, 0.5 * 10 ** (-decimals))
+                if key == "rsi14":
+                    tol = max(0.25, tol)
+                if not math.isclose(actual, float(expected) * scale, abs_tol=tol, rel_tol=0.005):
                     issues.append(f"NUMERIC_CONFLICT: {key}={float(expected) * scale:.6f} as of {facts_date}; reconcile dated sources: {clause}")
             if key in {"return_5d", "return_20d", "macd_histogram"}:
                 sign = re.search(rf"\b{alias}\b\s+(?:is|remains)\s+(?:deeply |firmly )?(positive|negative)\b", clause, re.I)
@@ -105,13 +115,14 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
 
         if (re.search(r"(?:volume|participation).{0,100}(?:confirms?|proves?|indicat(?:es|ing)|reflects?|represents?|is characteristic of).{0,80}(?:absorption|supply exhaustion|seller exhaustion|healthy digestion|profit.taking|institutional)", clause, re.I)
                 and not re.search(negation, clause, re.I)
-                and not re.search(r"\b(?:may|might|could|unverified|unknown|uncertain|unclear|unproven|whether)\b|hypothes|cannot be determined|to be determined|open question", clause, re.I)
-                and not re.search(r"rather than (?:proven |verified )?(?:absorption|supply exhaustion|seller exhaustion|healthy digestion|institutional)", clause, re.I)):
+                and not re.search(r"\b(?:may|might|could|unverified|unknown|uncertain|unclear|unproven|whether|no|without|none|unavailable|neither)\b|hypothes|cannot be determined|to be determined|open question", clause, re.I)
+                and not re.search(r"rather than (?:proven |verified )?(?:absorption|supply exhaustion|seller exhaustion|healthy digestion|institutional)", clause, re.I)
+                and not re.search(r"\b(?:no|without)\b.{0,60}\b(?:confirm|validate|prove|establish|absorption|institutional|order[- ]flow|data exists|evidence exists)\b", clause, re.I)):
             issues.append("UNVERIFIED_ORDER_FLOW: volume alone does not establish absorption or participant identity: " + clause)
         for name in ("target", "stop"):
             price = re.search(rf"\b{name}(?: loss)?(?: price)?\s*(?:is|at|of|:|=)?\s*[\u20b9$]\s*([\d,]+(?:\.\d+)?)", clause, re.I)
-            # Respect the precision the author reported (e.g. 520 rounds 520.15).
-            tolerance = 0.5 * 10 ** (-len(price[1].split(".")[1]) if price and "." in price[1] else 0)
+            # Respect the precision the author reported (e.g. 520 rounds 520.15) with minimum 1 paisa (0.01) tolerance.
+            tolerance = max(0.01, 0.5 * 10 ** (-len(price[1].split(".")[1]) if price and "." in price[1] else 0))
             if price and not math.isclose(float(price[1].replace(",", "")), levels[name + "_price"], abs_tol=tolerance + 1e-8):
                 issues.append(f"FIXED_LEVEL_CONFLICT: {name} price={levels[name + '_price']:.4f}: {clause}")
             # Do not associate a stop mention with a later target's ATR value (or vice versa).
@@ -183,7 +194,8 @@ def find_entry_evidence_issues(text: str, state: dict) -> list[str]:
         if (re.search(r'\bvolume\b', clause, re.I)
                 and re.search(r'\b(proves?|establishes?|denotes?|confirms?)\b', clause, re.I)
                 and re.search(r'institutional|liquidity vacuum|order.book depth', clause, re.I)
-                and not re.search(r'cannot|does not|hypothes|may|might|could', clause, re.I)):
+                and not re.search(r'cannot|does not|hypothes|may|might|could|\bno\b|\bwithout\b|\bnone\b|\bunavailable\b|\bnot\b|neither', clause, re.I)
+                and not re.search(r'\b(?:no|without)\b.{0,60}\b(?:confirm|validate|prove|establish|absorption|institutional|order[- ]flow|data exists|evidence exists)\b', clause, re.I)):
             issues.append('MICROSTRUCTURE_INFERENCE: Daily volume alone cannot establish institutional flows or order-book liquidity; qualify the inference or cite direct dated evidence: ' + clause)
     normalized = re.sub(r'[*`]', '', text)
     empty_evidence = all(re.search(
@@ -212,14 +224,14 @@ def find_microstructure_claims(text: str, state: dict) -> list[str]:
     """Detect explicit flow/depth assertions, not hypothetical scenario discussion."""
     issues = []
     for clause in _clauses(text):
-        concept = r'thin bid(?:s| defense)?|trapped liquidity|(?:unverified )?liquidity|order.book depth|institutional (?:selling|distribution|flows?)|adverse microstructure|microstructural friction'
+        concept = r'thin bid(?:s| defense)?|trapped liquidity|(?<!macro/)(?<!macro\s)(?<!market[- ])(?:unverified )?liquidity(?! shocks?)|order.book depth|institutional (?:selling|distribution|flows?)|adverse microstructure|microstructural friction'
         if not re.search(concept, clause, re.I):
             continue
         promoted_to_fact = re.search(r'(?:unverified liquidity|thin bid defense).{0,60}\b(?:increases?|creates?|causes?)\b', clause, re.I)
         if promoted_to_fact:
             issues.append('MICROSTRUCTURE_INFERENCE: An unverified liquidity hypothesis cannot establish execution risk: ' + clause)
             continue
-        if re.search(r'hypothes|unknown|unverified|unavailable|rather than|cannot|does not|may|might|could|without\b|no\b', clause, re.I):
+        if re.search(r'hypothes|unknown|unverified|unavailable|rather than|cannot|does not|may|might|could|\bwithout\b|\bno\b|\bwhether\b|\buncertain\b|\bunclear\b|\bunproven\b|\bneither\b|open question', clause, re.I):
             continue
         assertion = re.search(r'\b(?:indicates?|indicating|creates?|creating|confirms?|proves?|verified|observed|demonstrates?)\b', clause, re.I)
         if assertion:
@@ -530,7 +542,42 @@ def repair_decision_grounding(
         remaining.append("ACTION_CHANGE_REJECTED: factual repair changed the original decision; original draft retained")
     prefix = "FINAL" if agent_name == "Portfolio Manager" else agent_name.upper().replace(" ", "_")
     if remaining:
-        if invalid_pm_veto or invalid_pm_buy_basis:
+        if invalid_pm_veto:
+            repaired = draft
+        elif invalid_pm_buy_basis and pm_buy_reassessment_llm is not None:
+            repaired_actions = _explicit_actions(repaired)
+            if repaired_actions in ({"hold"}, {"sell"}):
+                # Tier 1: Reassessment independently chose HOLD or SELL.
+                # NEVER revert to the draft BUY! Honor the model's HOLD/SELL decision.
+                pass
+            else:
+                # Reassessment still proposed BUY. Check if material directional issues remain.
+                has_material_buy_issue = any(
+                    any(issue.startswith(p) for p in material_buy_issue_prefixes)
+                    for issue in remaining
+                )
+                if has_material_buy_issue or len(repaired_actions) != 1:
+                    # Tier 2A: The BUY thesis still relies on ungrounded directional claims.
+                    # Fail closed to HOLD (never buy an ungrounded trade).
+                    repaired = _render_pm_buy_reassessment(
+                        PMBuyReassessment(
+                            action=TraderAction.HOLD,
+                            rationale=(
+                                "The proposed BUY cannot be grounded: surviving evidence contains unresolved "
+                                "directional issues and does not establish positive target expectancy."
+                            ),
+                            supporting_evidence=["Surviving trend metrics noted."],
+                            contradicting_evidence=["Unresolved directional validation issues prevent entry."],
+                            forecast_uncertainty=["Target-first resolution remains unverified."],
+                        ),
+                        state,
+                    )
+                else:
+                    # Tier 2B: Reassessment chose BUY and has NO material directional issues
+                    # (only minor/cosmetic formatting warnings). Preserve the BUY!
+                    repaired += "\n\n**Validation Notice**:\n- " + "\n- ".join(remaining)
+                    return repaired, [f"REPAIRED_{prefix}_GROUNDING", "REPAIRED_WITH_WARNING"]
+        elif invalid_pm_buy_basis:
             repaired = draft
         repaired += "\n\n**Unresolved evidence issues** (validation, not a decision override):\n- " + "\n- ".join(remaining)
         return repaired, [f"INVALID_{prefix}_GROUNDING"]
