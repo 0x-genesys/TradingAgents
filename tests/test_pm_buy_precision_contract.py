@@ -28,6 +28,7 @@ from tradingagents.agents.utils.rating import parse_rating
         "The ATR geometry is mathematically favorable to upside touches before a deep flush.",
         "The ATR geometry tilts the path toward target precedence.",
         "The combination of trend integrity, ATR geometry, and the LSTM prior supports a measurable edge above the payoff threshold.",
+        "The geometric asymmetry (1.05 ATR to target vs 1.58 ATR to stop) combined with intact MA hierarchy and stabilizing short-term returns tilts the probability distribution toward target-first resolution.",
     ],
 )
 def test_target_distance_cannot_be_promoted_to_directional_edge(claim):

@@ -93,7 +93,7 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
                     r"(?:universe|market[- ]regime|mean)\s+(?:mean\s+)?$", clause[:match.start()], re.I,
                 ):
                     continue
-                if key in {"sma20", "sma50", "sma200"} and re.match(r"\s*[x%]", clause[match.end():], re.I):
+                if key in {"sma20", "sma50", "sma200", "ema10", "vwma20"} and re.match(r"\s*(?:[x×%]|times\b)", clause[match.end():], re.I):
                     continue
                 actual = float(match.group(1).replace(",", ""))
                 if not math.isclose(actual, float(expected) * scale, abs_tol=0.06, rel_tol=0.001):
@@ -105,7 +105,7 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
 
         if (re.search(r"(?:volume|participation).{0,100}(?:confirms?|proves?|indicat(?:es|ing)|reflects?|represents?|is characteristic of).{0,80}(?:absorption|supply exhaustion|seller exhaustion|healthy digestion|profit.taking|institutional)", clause, re.I)
                 and not re.search(negation, clause, re.I)
-                and not re.search(r"\b(?:may|might|could|unverified|unknown)\b|hypothes", clause, re.I)
+                and not re.search(r"\b(?:may|might|could|unverified|unknown|uncertain|unclear|unproven|whether)\b|hypothes|cannot be determined|to be determined|open question", clause, re.I)
                 and not re.search(r"rather than (?:proven |verified )?(?:absorption|supply exhaustion|seller exhaustion|healthy digestion|institutional)", clause, re.I)):
             issues.append("UNVERIFIED_ORDER_FLOW: volume alone does not establish absorption or participant identity: " + clause)
         for name in ("target", "stop"):
@@ -282,9 +282,9 @@ def find_target_path_issues(text: str, state: dict) -> list[str]:
             continue
         if re.match(r'(?:if|suppose|assuming|hypothetically)\b', clause, re.I):
             continue
-        if (re.search(r'(?:closer target|target distance|atr geometry|(?:atr[- ]weighted )?(?:path|payoff) asymmetry|payoff (?:geometry|arithmetic)|spatial asymmetry)', clause, re.I)
-                and re.search(r'(?:favors?|favoring|favorable|mathematically favors?|ensures?|guarantees?|proves?|inherently favors|tilts?|biases?|skews?|supports?)', clause, re.I)
-                and re.search(r'(?:upside|probab|edge|target[- ](?:first|precedence|priority|before[- ]stop)|target capture)', clause, re.I)):
+        if (re.search(r'(?:closer target|target distance|(?:atr|payoff|geometric|spatial|distance) (?:geometry|arithmetic|path|advantage|edge)|(?:atr[- ]weighted )?(?:path|payoff|geometric|spatial|distance) asymmetry|geometric path)', clause, re.I)
+                and re.search(r'(?:favors?|favoring|favorable|mathematically favors?|ensures?|guarantees?|proves?|inherently favors|tilts?|biases?|skews?|supports?|requires? less)', clause, re.I)
+                and re.search(r'(?:upside|probab|edge|advantage|target[- ](?:first|precedence|priority|before[- ]stop)|target capture|entry|buy|long|volatility)', clause, re.I)):
             issues.append('DISTANCE_NOT_EDGE: A nearer target alone does not establish directional edge or positive expectancy. Explain dated ticker-specific evidence, preserving valid distance arithmetic: ' + clause)
         if (re.search(r'\b(?:lstm|model|score|rank)\b', clause, re.I)
                 and re.search(r'\bhistoric(?:al|ally)\b', clause, re.I)
