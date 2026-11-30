@@ -231,7 +231,7 @@ def find_microstructure_claims(text: str, state: dict) -> list[str]:
         if promoted_to_fact:
             issues.append('MICROSTRUCTURE_INFERENCE: An unverified liquidity hypothesis cannot establish execution risk: ' + clause)
             continue
-        if re.search(r'hypothes|unknown|unverified|unavailable|rather than|cannot|does not|may|might|could|\bwithout\b|\bno\b|\bwhether\b|\buncertain\b|\bunclear\b|\bunproven\b|\bneither\b|open question', clause, re.I):
+        if re.search(r'hypothes|unknown|unverified|not verified|unavailable|rather than|cannot|does not|may|might|could|\bwithout\b|\bno\b|\bnot\b|\bwhether\b|\buncertain\b|\bunclear\b|\bunproven\b|\bneither\b|open question', clause, re.I):
             continue
         assertion = re.search(r'\b(?:indicates?|indicating|creates?|creating|confirms?|proves?|verified|observed|demonstrates?)\b', clause, re.I)
         if assertion:
