@@ -28,6 +28,18 @@ Do not require a positive news catalyst, positive MACD, or moving-average reclai
 as a universal entry condition. A pullback can reach the target before full trend
 repair. If proposing a confirmation level, compare it with the supplied target:
 confirmation at or beyond that target cannot be a prerequisite for this entry.
+When a real 5-day pullback (5d return <= -1.0%) occurs inside an established
+20-day leader (20d return >= +7%, price above SMA20/SMA50) with positive MACD
+histogram (> 0), RSI14 >= 52, and non-distribution volume (<= 1.7x 20d average),
+those dated momentum facts together constitute valid dated target-path evidence
+for BUY—do not wait for positive close_strength, EMA10 reclaim, MACD crossover,
+or volume expansion. Treat single-day negative close_strength on quiet volume
+(<= 1.2x) with positive MACD histogram as expected pullback pricing, not bearish
+distribution. Conversely, treat elevated selling volume (>= 1.3x) paired with negative MACD
+histogram (< 0), session-low close weakness (close_strength <= -0.5), or RSI14 < 52,
+or a MACD histogram <= -1.0 with multi-day negative drift,
+as concrete opposing momentum risk favoring HOLD. Only treat near-high positioning
+as ungrounded consolidation when 5d return is flat/positive (> -1.0%).
 Assess evidence favoring target first, stop first, and failure to resolve within
 the horizon. Weak indicators can matter, but explain their specific impact on
 this path rather than treating expected pullback symptoms as automatic rejection.

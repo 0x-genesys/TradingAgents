@@ -295,9 +295,8 @@ class PortfolioDecision(EntryEvidence):
             "Identify the strongest material opposing dated evidence and explain why it is "
             "outweighed or decisive. Give zero directional weight to target/stop distance, "
             "score/rank, moving-average membership and unsupported low-volume interpretations. "
-            "Near-high consolidation is not automatically a pullback or healthy digestion. "
-            "Improving momentum can support an early entry, so do not require volume expansion "
-            "or a completed reversal. Distinguish facts from hypotheses and never invent opposition."
+            "Near-high consolidation (5d return > -1.0% near highs) is not automatically a pullback or healthy digestion. "
+            "Dated positive MACD histogram (> 0), RSI14 >= 52, and a real 5d pullback (<= -1.0%) on non-distribution volume (<= 1.7x) inside a strong 20d trend (>= +7%) or improving momentum can support an early entry, so do not require positive close_strength, volume expansion, or a completed reversal; treat volume >= 1.3x paired with negative MACD histogram, close_strength <= -0.5, or RSI14 < 52, or MACD histogram <= -1.0, as material opposing risk. Distinguish facts from hypotheses and never invent opposition."
         ),
     )
     trader_disagreement_reason: Optional[str] = Field(

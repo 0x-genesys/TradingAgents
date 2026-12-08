@@ -70,7 +70,8 @@ def find_current_evidence_issues(text: str, state: dict) -> list[str]:
             for part in re.split(r",\s*(?:but|yet|and)\s*", clause, flags=re.I):
                 if (re.search(model, part, re.I) and re.search(proof, part, re.I)
                         and re.search(market_truth, part, re.I)
-                        and not re.search(negation, part, re.I)):
+                        and not re.search(negation, part, re.I)
+                        and not re.search(r"\bis\s+(?:also\s+|simply\s+|merely\s+)?(?:a\s+)?(?:hypothes|unproven|unverified)", part, re.I)):
                     issues.append("MODEL_INFLUENCE_NOT_MARKET_PROOF: " + part)
             if re.search(model + r".{0,180}\bexceeds?\b.{0,100}(?:hit rate|win rate|probability)", clause, re.I):
                 issues.append("RANK_IS_NOT_HIT_PROBABILITY: " + clause)
@@ -476,8 +477,17 @@ def repair_decision_grounding(
             "flagged premise, then independently choose BUY, HOLD, or SELL from the surviving "
             "frozen evidence. Do not preserve BUY merely because it was the original action. "
             "A BUY needs dated positive target-path evidence beyond model score/rank, target "
-            "distance, moving-average membership, or an unsupported volume interpretation. "
-            "Near-high consolidation is not an established pullback or healthy digestion. "
+            "distance, moving-average membership, or an unsupported volume interpretation—for "
+            "example: a real 5d pullback (<= -1.0%) inside a strong 20d uptrend (>= +7%) with "
+            "RSI14 >= 52 and non-distribution volume (<= 1.7x when MACD histogram > 0, or quiet "
+            "volume <= 1.0x when MACD histogram > -1.0), OR other dated stabilization/turning, "
+            "lower-band mean-reversion, or catalyst evidence (these are examples, not a rigid "
+            "checklist requiring MACD > 0 when volume is quiet and MACD histogram > -1.0). "
+            "Near-high consolidation (5d return > -1.0% near highs) is not an "
+            "established pullback or healthy digestion. Conversely, negative MACD histogram (<= -1.0) "
+            "or elevated volume (>= 1.3x) paired with negative MACD histogram (< 0), "
+            "close_strength <= -0.5, or RSI14 < 52 is active momentum/selling "
+            "risk favoring HOLD rather than early BUY. "
             "A HOLD must reflect unresolved forecast evidence, not a universal demand for "
             "volume expansion or a completed reversal. Do not use or infer later outcomes."
         )

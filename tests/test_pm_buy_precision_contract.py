@@ -320,6 +320,78 @@ def test_rsi_transition_not_flagged_as_numeric_conflict():
     assert not any("NUMERIC_CONFLICT" in i for i in issues)
 
 
+def test_shallow_pullback_near_high_not_flagged_as_ungrounded_pullback():
+    state = _decision_state()
+    state["lstm_signal_context"]["signal"]["technical_snapshot"]["values"]["range_position_20d"] = 0.89
+    state["lstm_signal_context"]["signal"]["technical_snapshot"]["values"]["return_5d"] = -0.0102
+    claim = "The pullback-within-momentum setup is supported by dated positive momentum."
+    issues = decision_grounding_issues(claim, state)
+    assert not any(issue.startswith("UNGROUNDED_PULLBACK_SETUP") for issue in issues)
+
+
+def test_fn_recovery_prompts_allow_positive_momentum_pullback_and_guard_selling_volume():
+    from tradingagents.agents.utils.entry_decision import get_entry_decision_instruction
+
+    state = _decision_state()
+    state["risk_debate_state"]["history"] = "Bull case. Conservative case."
+    entry_inst = get_entry_decision_instruction(state).lower()
+    assert "positive macd" in entry_inst
+    assert "rsi14 >= 52" in entry_inst
+    assert "close_strength <= -0.5" in entry_inst
+
+    decision = PortfolioDecision(
+        rating=PortfolioRating.BUY,
+        executive_summary="Enter on shallow pullback.",
+        investment_thesis="Intact positive momentum pullback.",
+        risk_reconciliation="Positive MACD and RSI>=52 support entry.",
+        lstm_thesis_assessment="SUPPORTED",
+        candidate_rank=2,
+        supporting_evidence=["Positive MACD histogram."],
+        contradicting_evidence=["Near-term drift possible."],
+        model_disagreement_reason="None.",
+        evidence_limitation="FORECAST_UNCERTAINTY",
+        forecast_uncertainty=["Whether target hits within 7 sessions."],
+    )
+    llm = Mock()
+    llm.with_structured_output.return_value.invoke.return_value = decision
+    create_portfolio_manager(llm)(state)
+    pm_prompt = llm.with_structured_output.return_value.invoke.call_args.args[0].lower()
+    assert "close_strength <= -0.5" in pm_prompt
+    assert "rsi14 >= 52" in pm_prompt
+    assert "do not veto to hold solely" in pm_prompt
+
+    schema_desc = PortfolioDecision.model_fields["risk_reconciliation"].description.lower()
+    assert "close_strength <= -0.5" in schema_desc
+    assert "rsi14 < 52" in schema_desc
+
+
+def test_rejected_model_proof_hypothesis_not_flagged():
+    state = _decision_state()
+    text = "The aggressive analyst's claim that the LSTM feature weights prove institutional absorption is also a hypothesis."
+    issues = decision_grounding_issues(text, state)
+    assert not any("MODEL_INFLUENCE_NOT_MARKET_PROOF" in i for i in issues)
+
+
+def test_reassessment_prompt_allows_quiet_pullback_when_macd_above_minus_one():
+    state = _decision_state()
+    draft = _pm_decision("Buy", "The LSTM prior validates upward resolution.")
+    llm = Mock()
+    reassessment_llm = Mock()
+    reassessment_llm.invoke.return_value = PMBuyReassessment(
+        action=TraderAction.BUY,
+        rationale="Real 5d pullback inside +13% 20d uptrend on quiet 0.47x volume with MACD histogram -0.81.",
+        supporting_evidence=["Real 5d pullback on quiet 0.47x volume inside intact 20d uptrend."],
+        contradicting_evidence=["MACD histogram mildly negative at -0.81."],
+        forecast_uncertainty=["Whether target hits within 7 sessions."],
+    )
+    result, tags = repair_decision_grounding(
+        draft, state, "prompt", None, llm, str, "Portfolio Manager", reassessment_llm
+    )
+    assert parse_rating(result) == "Buy"
+    reassess_prompt = reassessment_llm.invoke.call_args.args[0].lower()
+    assert "quiet volume <= 1.0x when macd histogram > -1.0" in reassess_prompt
+
+
 def test_buy_precision_benchmark_defaults_to_deep_model():
     """Verify that the BUY precision benchmark defaults to qwen3.8:27b-mlx.
 
